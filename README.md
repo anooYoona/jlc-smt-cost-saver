@@ -7,7 +7,7 @@
 `#嘉立创EDA AI生态热身赛`
 
 [![Track: AI Agent](https://img.shields.io/badge/Track-AI%20Agent%20%2B%20.eext-2ea44f)](docs/PROPOSAL_AND_ACCEPTANCE.md)
-[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20(Zero%20Deps)-3776AB)](pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B%20(uv%20%2F%20Zero%20Deps)-3776AB)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 *不再因为几颗扩展库阻容或 2 颗背面器件，把 ¥2 打样板贴成 ¥350 标准型！*<br>
@@ -17,7 +17,7 @@
 
 ---
 
-## 为什么做这个工具？与官方 SMT 选型工具有何本质区别？
+## 与「嘉立创官方 SMT 选型工具」的本质区别
 
 | 维度 | 嘉立创官方 SMT 选型工具 / 器件管理器 | **JLC SMT Cost Saver（本项目）** |
 | :--- | :--- | :--- |
@@ -34,34 +34,47 @@
 flowchart LR
     A[".eprj3 工程 / BOM / PnP / netlist.json"] --> B["确定性解析层 (parsers.py)"]
     B --> C["电路语境提取器 (context_analyzer.py)"]
-    B --> D["国内嘉立创 SMT 成本与工艺引擎 (cost_engine.py)"]
-    C --> E["AI Agent 决策层 (SKILL.md + 多模型 Runner)"]
+    B --> D["双数据源基础库与库存索引 (catalog.py)"]
+    C --> E["四级安全优化与成本求解器 (optimizer.py + cost_engine.py)"]
     D --> E
-    E --> F["四级安全方案: 绿灯自动替 / 黄灯确认 / 蓝灯手焊 / 红灯拦截"]
+    E --> F["AI Agent 语境决策层 (SKILL.md + 多模型 Runner)"]
     F --> G["LCEDA-Pro CLI / .eext 面板原地写回"]
     G --> H["网表等价 + format validate + ERC=0 + DRC=0 闭环导出"]
 ```
 
 ---
 
-## 快速开始（Python 3.9+ 纯标准库，零外部依赖）
+## 快速开始（Python 3.11+ · 推荐 `uv` · 零第三方依赖）
 
-### 1. 运行离线单元测试
+仓库内置 `.python-version`（`3.13`）且不依赖任何第三方 Python 包，支持 `uv` 一键运行或原生 `python3` 直接运行。
+
+### 1. 运行自动化单元测试
 ```bash
+# 使用 uv（推荐，自动使用 Python 3.13）
+uv run python -m unittest discover -s tests -v
+
+# 或使用本机 Python 3.11+
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-### 2. 分析任意 EasyEDA Pro 导出的工程资产（BOM + PnP + Netlist）
+### 2. 分析与优化任意 EasyEDA Pro 导出工程（BOM + PnP + Netlist）
 ```bash
-# 按默认 5 片打样分析 SMT 费用、扩展库明细与敏感网络保护红线
-PYTHONPATH=src python3 -m jlc_smt_saver analyze \
+# 体检算账 + 敏感网络保护红线分析
+uv run jlc-smt-saver analyze \
   --bom /path/to/BOM.csv \
   --pnp /path/to/PnP.csv \
   --netlist /path/to/netlist.json \
   --qty 5
 
-# 对比不同打样片数（5 片 vs 50 片）与裁剪假设下的经济型/标准型动态最优解
-PYTHONPATH=src python3 -m jlc_smt_saver simulate \
+# 输出绿/黄/蓝/红四级真实替换与手焊降本方案（默认离线可复现快照，加 --online 实时查库存）
+uv run jlc-smt-saver optimize \
+  --bom /path/to/BOM.csv \
+  --pnp /path/to/PnP.csv \
+  --netlist /path/to/netlist.json \
+  --qty 5
+
+# 对比不同打样片数（5 / 20 / 50 / 100 片）下的经济型/标准型动态最优解
+uv run jlc-smt-saver simulate \
   --bom /path/to/BOM.csv \
   --pnp /path/to/PnP.csv \
   --netlist /path/to/netlist.json \
@@ -70,38 +83,21 @@ PYTHONPATH=src python3 -m jlc_smt_saver simulate \
 
 ---
 
-## 项目目录结构
+## 项目结构与关键文档
 
 ```text
 jlc-smt-cost-saver/
-├── README.md                         # 项目总览与复现说明（含参赛话题）
+├── README.md                         # 使用说明与复现指南（含参赛话题）
 ├── SKILL.md                          # AI Agent Skill 规范（兼容主流 Agent 宿主）
 ├── docs/
 │   ├── PROPOSAL_AND_ACCEPTANCE.md    # 官方报名立项材料与加权目标验收表（G1–G7）
 │   └── JLC_SMT_RULES_SPEC.md         # 国内嘉立创 SMT 经济型/标准型/换料费规则规范
-├── src/jlc_smt_saver/                # 确定性核心引擎（Python 3.9+ 零依赖）
-│   ├── models.py                     # 器件、网表语境、成本拆解、红线告警数据结构
-│   ├── rules.py                      # 国内嘉立创 SMT 计价与工艺阈值配置
-│   ├── parsers.py                    # EasyEDA Pro UTF-16 LE BOM/PnP 与 netlist.json 解析
-│   ├── context_analyzer.py           # 高压轨/FB分压/采样/晶振/ESD 敏感网络提取
-│   ├── cost_engine.py                # 经济型 vs 标准型门槛诊断与全局成本求解器
-│   └── cli.py                        # CLI 入口（analyze / simulate / rules-info）
+├── src/jlc_smt_saver/                # 确定性核心引擎（Python 3.11+ 零依赖）
 ├── cases/                            # ≥ 3 个自有版权端到端测试案例 + 异常陷阱回归集
 ├── evals/                            # 多模型兼容性自动评测框架与实测报告
 ├── extension/                        # 嘉立创 EDA 专业版 .eext 扩展面板工程
 └── tests/                            # 自动化单元测试套件
 ```
-
----
-
-## 核心交付与路线图
-
-- [x] **M0 立项与基础引擎**：完成官方立项验收表、国内规则规范、EasyEDA Pro UTF-16/Netlist 解析器、电路语境红线提取器与经济型/标准型成本求解器 v0.1。
-- [ ] **M1 国内嘉立创 SMT 口径实测校准**：对齐国内下单页真实计价误差与离线基础库索引快照。
-- [ ] **M2 绿/黄/蓝/红替换引擎 + `.eprj3` 三端写回闭环**：接入 `LCEDA-Pro` CLI 与 `.epcb2` 背面翻面空间评估，闭环验证网表等价 + `0 ERC / 0 DRC`。
-- [ ] **M3 3+ 端到端测试案例与多模型横评**：完成 6–10+ 家大模型厂商自动化横评与可复现日志归档。
-- [ ] **M4 `.eext` 扩展面板 UI**：开发并打包嘉立创 EDA 专业版侧边栏扩展包，提交扩展广场审核。
-- [ ] **M5 一镜到底演示视频与社区验证**：完整录制优化前后嘉立创 SMT 官网真机报价对比与异常拦截演示。
 
 ---
 
