@@ -65,15 +65,16 @@ def _parse_mm(val: str) -> Optional[float]:
 def _parse_voltage_v(text: str) -> Optional[float]:
     if not text:
         return None
-    matches = re.findall(r"(\d+(?:\.\d+)?)\s*(?:kV|V)\b", text, re.IGNORECASE)
-    if not matches:
-        return None
-    # Prefer explicit voltage ratings like 50V, 25V, 16V, 6.3V, 20V
-    m_kv = re.search(r"(\d+(?:\.\d+)?)\s*kV\b", text, re.IGNORECASE)
+    # Strip test-condition voltages like "@10V", "@4.5V" (common in MOSFET RDS(on) descriptions)
+    cleaned = re.sub(r"@\s*\d+(?:\.\d+)?\s*(?:mV|kV|V)\b", " ", text, flags=re.IGNORECASE)
+    # Also strip millivolts like 900mV / 550mV
+    cleaned = re.sub(r"\d+(?:\.\d+)?\s*mV\b", " ", cleaned, flags=re.IGNORECASE)
+    m_kv = re.search(r"(\d+(?:\.\d+)?)\s*kV\b", cleaned, re.IGNORECASE)
     if m_kv:
         return float(m_kv.group(1)) * 1000.0
-    m_v = re.search(r"(\d+(?:\.\d+)?)\s*V\b", text, re.IGNORECASE)
-    return float(m_v.group(1)) if m_v else None
+    # Prefer the highest explicit rated voltage token (e.g. Vdss=30V over Vgs=12V)
+    vals = [float(m) for m in re.findall(r"(?:^|[^A-Za-z0-9.])(\d+(?:\.\d+)?)\s*V\b", cleaned, re.IGNORECASE)]
+    return max(vals) if vals else None
 
 
 def _parse_tolerance_pct(text: str) -> Optional[float]:
@@ -111,12 +112,17 @@ def _infer_mount_type(
     pnp_smd: str = "",
     description: str = "",
 ) -> str:
+    fp_up = (footprint or "").upper()
+    # Explicit SMD / hybrid SMD connectors (e.g., USB-C_SMD-TYPE-C-31-M-12_1)
+    # must NEVER be misclassified as hand-solderable through-hole plugins.
+    if any(k in fp_up for k in ("_SMD-", "-SMD_", "USB-C_SMD", "TYPE-C-SMD")):
+        return "smd"
+
+    if any(h in fp_up for h in _TH_FOOTPRINT_HINTS):
+        return "plugin"
+
     smd_flag = (pnp_smd or "").strip().lower()
     if smd_flag in ("yes", "true", "smd", "1"):
-        # Double-check obvious through-hole footprints where EasyEDA occasionally defaults SMD=Yes
-        fp_up = (footprint or "").upper()
-        if any(h in fp_up for h in _TH_FOOTPRINT_HINTS):
-            return "plugin"
         return "smd"
     if smd_flag in ("no", "false", "th", "tht", "plugin", "0"):
         return "plugin"
@@ -127,9 +133,6 @@ def _infer_mount_type(
     if "SMD" in sf or "贴片" in sf:
         return "smd"
 
-    fp_up = (footprint or "").upper()
-    if any(h in fp_up for h in _TH_FOOTPRINT_HINTS):
-        return "plugin"
     if _SMD_FOOTPRINT_RE.search(footprint or ""):
         return "smd"
 
