@@ -131,10 +131,12 @@ def evaluate_process_and_cost(
         c.designator for c in active_comps if c.stock_count is not None and c.stock_count <= 0
     ]
     if zero_stock:
-        blockers.append(
+        # Out-of-stock is a supply/procurement alert across BOTH Economic and Standard lines;
+        # it should NOT disqualify Economic process eligibility relative to Standard.
+        warnings.append(
             ProcessIssue(
                 code="OUT_OF_STOCK",
-                severity="blocker",
+                severity="warning",
                 designators=zero_stock,
                 message=f"{len(zero_stock)} component(s) have 0 SMT stock ({', '.join(zero_stock)}).",
                 recommendation="Replace with in-stock Basic/Extended alternatives or mark DNP.",
