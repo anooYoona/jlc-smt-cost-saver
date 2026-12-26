@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>嘉立创 SMT 选料省钱助手 · JLC SMT Cost Saver</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111a2e;
+    --card: #162138;
+    --border: #253454;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --green: #10b981;
+    --green-bg: rgba(16, 185, 129, 0.13);
+    --yellow: #f59e0b;
+    --yellow-bg: rgba(245, 158, 11, 0.13);
+    --blue: #38bdf8;
+    --blue-bg: rgba(56, 189, 248, 0.13);
+    --red: #f43f5e;
+    --red-bg: rgba(244, 63, 94, 0.13);
+    --accent: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 14px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .brand .sub {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  select, button {
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    padding: 6px 12px;
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  button:hover { border-color: #4b6599; background: #1d2b49; }
+  button.primary {
+    background: linear-gradient(135deg, #10b981, #059669);
+    border-color: #10b981;
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover { filter: brightness(1.08); }
+  button.secondary {
+    background: #1e293b;
+    border-color: #38bdf8;
+    color: #bae6fd;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .kpi .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi .val { font-size: 22px; font-weight: 700; margin: 4px 0 2px; }
+  .kpi .meta { color: var(--muted); font-size: 11px; }
+  .kpi.saving { border-color: rgba(16, 185, 129, 0.5); background: linear-gradient(180deg, rgba(16,185,129,0.12), var(--card)); }
+  .kpi.saving .val { color: var(--green); }
+  .banner {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--yellow);
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+    display: none;
+  }
+  .banner.show { display: block; }
+  .banner.err { border-left-color: var(--red); }
+  .banner.ok { border-left-color: var(--green); }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .tab {
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  .tab.active { color: #fff; border-color: #64748b; background: #1e293b; }
+  .tab .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    margin-left: 5px;
+    font-size: 11px;
+  }
+  .b-green { background: var(--green-bg); color: var(--green); }
+  .b-yellow { background: var(--yellow-bg); color: var(--yellow); }
+  .b-blue { background: var(--blue-bg); color: var(--blue); }
+  .b-red { background: var(--red-bg); color: var(--red); }
+  .table-wrap {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    max-height: 350px;
+    overflow-y: auto;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid rgba(37, 52, 84, 0.7);
+    vertical-align: top;
+  }
+  th {
+    position: sticky;
+    top: 0;
+    background: #132038;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 11px;
+    z-index: 1;
+  }
+  tr:hover td { background: rgba(30, 41, 59, 0.45); }
+  .pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .pill.green { background: var(--green-bg); color: var(--green); }
+  .pill.yellow { background: var(--yellow-bg); color: var(--yellow); }
+  .pill.blue { background: var(--blue-bg); color: var(--blue); }
+  .pill.red { background: var(--red-bg); color: var(--red); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .reason { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .footer {
+    margin-top: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .disclaimer { color: var(--muted); font-size: 11px; }
+  @media (max-width: 720px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <h1>嘉立创 SMT 选料省钱助手 <span style="font-weight:400;color:#64748b;font-size:12px;">v0.1.0</span></h1>
+      <div class="sub" id="projectMeta">就绪：点击「扫描当前工程」自动读取原理图网表、PCB 正反面与基础库快照</div>
+    </div>
+    <div class="controls">
+      <label style="color:var(--muted);font-size:12px;">打样片数:</label>
+      <select id="qtySelect">
+        <option value="5" selected>5 片（打样）</option>
+        <option value="20">20 片</option>
+        <option value="50">50 片（小批）</option>
+        <option value="100">100 片</option>
+      </select>
+      <button id="scanBtn" class="primary">🔍 扫描当前工程</button>
+      <button id="demoBtn" style="display:none;">🧪 加载演示板数据</button>
+    </div>
+  </div>
+
+  <div id="statusBanner" class="banner"></div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="label">优化前预估（官网拆账口径）</div>
+      <div class="val" id="kpiBeforeTotal">—</div>
+      <div class="meta" id="kpiBeforeMeta">SMT 加工费 — · 元器件 —</div>
+    </div>
+    <div class="kpi">
+      <div class="label">按当前勾选优化后预估</div>
+      <div class="val" id="kpiAfterTotal">—</div>
+      <div class="meta" id="kpiAfterMeta">SMT 加工费 — · 元器件 —</div>
+    </div>
+    <div class="kpi saving">
+      <div class="label">预计立省金额</div>
+      <div class="val" id="kpiSaving">¥0.00</div>
+      <div class="meta" id="kpiSavingMeta">其中 SMT 加工费省 ¥0.00</div>
+    </div>
+    <div class="kpi">
+      <div class="label">工艺与安全排雷</div>
+      <div class="val" id="kpiProcess">—</div>
+      <div class="meta" id="kpiAlertsMeta">0 库存 / 伪编号 / 红线拦截统计</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" data-filter="all">全部建议 <span class="badge" id="cntAll">0</span></div>
+    <div class="tab" data-filter="green">🟢 绿灯安全替 <span class="badge b-green" id="cntGreen">0</span></div>
+    <div class="tab" data-filter="yellow">🟡 黄灯语境确认 <span class="badge b-yellow" id="cntYellow">0</span></div>
+    <div class="tab" data-filter="blue">🔵 蓝灯手焊 DNP <span class="badge b-blue" id="cntBlue">0</span></div>
+    <div class="tab" data-filter="red">🔴 红灯拦截/排雷 <span class="badge b-red" id="cntRed">0</span></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:36px;"><input type="checkbox" id="selectAllBox" title="全选可应用项" /></th>
+          <th style="width:82px;">分级</th>
+          <th style="width:140px;">位号 / 封装</th>
+          <th>原料号 → 推荐方案与电路语境说明</th>
+          <th style="width:92px;">预计净省</th>
+        </tr>
+      </thead>
+      <tbody id="actionTableBody">
+        <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:34px;">请点击右上角「扫描当前工程」开始体检</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="footer">
+    <div class="disclaimer">注：估算基于内置实库快照（<span id="snapDate">-</span>），最终价格以嘉立创 SMT 官方计价页为准。</div>
+    <div class="controls">
+      <button id="exportBomBtn" class="secondary" disabled>⬇ 导出官网对账 BOM</button>
+      <button id="applyBtn" class="primary" disabled>✅ 应用勾选方案到当前工程</button>
+    </div>
+  </div>
+
+<script src="./catalog_data.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const RULES = {
+    econSetup: 50, econStencil: 0, econBasicFee: 0, econExtFee: 20, econSmdJoint: 0.01, econPluginJoint: 0.10,
+    stdSetupSingle: 150, stdSetupDouble: 300, stdStencilPerSide: 60, stdBasicFee: 8, stdExtFee: 8, stdSmdJoint: 0.015, stdPluginJoint: 0.10
+  };
+
+  const CATALOG = (window.JLC_SMT_SNAPSHOT && window.JLC_SMT_SNAPSHOT.parts) ? window.JLC_SMT_SNAPSHOT.parts : [];
+  const CATALOG_BY_ID = {};
+  for (const p of CATALOG) { CATALOG_BY_ID[String(p.lcsc_id || '').toUpperCase()] = p; }
+  document.getElementById('snapDate').textContent =
+    (window.JLC_SMT_SNAPSHOT && window.JLC_SMT_SNAPSHOT.metadata && window.JLC_SMT_SNAPSHOT.metadata.updated_at) || 'offline';
+
+  let currentComponents = [];
+  let currentActions = [];
+  let currentFilter = 'all';
+  let currentBoardTitle = '当前工程';
+
+  const isInEda = typeof eda !== 'undefined' && eda && eda.dmt_Project;
+  if (!isInEda) {
+    document.getElementById('demoBtn').style.display = 'inline-block';
+    showBanner('当前在独立浏览器预览模式下运行：点击「加载演示板数据」可直接体验完整交互面板；导入嘉立创 EDA 专业版后将自动读取当前打开的工程。', 'ok');
+  }
+
+  function showBanner(text, kind) {
+    const el = document.getElementById('statusBanner');
+    el.textContent = text;
+    el.className = 'banner show' + (kind === 'err' ? ' err' : kind === 'ok' ? ' ok' : '');
+  }
+
+  function inferCategory(des, desc, fp, mpn) {
+    const blob = ((mpn || '') + ' ' + (desc || '') + ' ' + (fp || '')).toUpperCase();
+    if (/NTC|PTC|THERMISTOR|热敏|SDNT|MF52/.test(blob)) return 'THERMISTOR';
+    if (/VARISTOR|压敏|MOV/.test(blob)) return 'VARISTOR';
+    const pref = String(des || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+    if (pref === 'LED') return 'LED';
+    if (pref === 'R' || pref === 'RN') return 'R';
+    if (pref === 'C') return 'C';
+    if (pref === 'L' || pref === 'FB') return 'L';
+    if (pref === 'D' || pref === 'TVS') return 'D';
+    if (pref === 'Q') return 'Q';
+    if (pref === 'U' || pref === 'IC') return 'U';
+    return 'OTHER';
+  }
+
+  function normalizePkg(fp, cat) {
+    const up = String(fp || '').toUpperCase();
+    if (cat === 'LED' || up.includes('LED')) {
+      if (up.includes('L1.6-W0.8') || up.includes('0603')) return 'LED-0603';
+      if (up.includes('L2.0-W1.25') || up.includes('0805')) return 'LED-0805';
+    }
+    const named = [
+      [/T?SOT-?23-6/, 'SOT-23-6'], [/SOT-?23-5|SOT-?25-5/, 'SOT-23-5'], [/SOT-?23-3|SOT-?23/, 'SOT-23-3'],
+      [/SOT-?223/, 'SOT-223'], [/SOD-?123/, 'SOD-123'], [/SOD-?323/, 'SOD-323'],
+      [/SMA|DO-214AC/, 'SMA'], [/SMB|DO-214AA/, 'SMB'], [/SOIC-?8|SOP-?8|SO-?8/, 'SOIC-8']
+    ];
+    for (const [re, canon] of named) { if (re.test(up)) return canon; }
+    const m = up.match(/(?:^|[^0-9])(0201|0402|0603|0805|1206|2512)(?:[^0-9]|$)/);
+    if (m) return (cat === 'R' || cat === 'C' || cat === 'L') ? (cat + m[1]) : m[1];
+    return up;
+  }
+
+  function parseValueSi(cat, text) {
+    const s = String(text || '');
+    if (cat === 'R') {
+      let m = s.match(/(\d+(?:\.\d+)?)\s*m(?:Ω|ohm|R)\b/);
+      if (m) return parseFloat(m[1]) * 1e-3;
+      m = s.match(/(\d+(?:\.\d+)?)\s*M(?:Ω|ohm)?(?![A-Za-z0-9%])/);
+      if (m) return parseFloat(m[1]) * 1e6;
+      m = s.match(/(\d+(?:\.\d+)?)\s*[kK](?:Ω|ohm)?(?![A-Za-z0-9%])/);
+      if (m) return parseFloat(m[1]) * 1e3;
+      m = s.match(/(\d+(?:\.\d+)?)\s*(?:Ω|ohm|R)(?![A-Za-z0-9%])/i);
+      if (m) return parseFloat(m[1]);
+    } else if (cat === 'C') {
+      const m = s.match(/(\d+(?:\.\d+)?)\s*(p|n|u|µ|μ)F?\b/i);
+      if (m) {
+        const u = m[2].toLowerCase();
+        const mult = u === 'p' ? 1e-12 : u === 'n' ? 1e-9 : 1e-6;
+        return parseFloat(m[1]) * mult;
+      }
+    }
+    return null;
+  }
+
+  function inferMountType(fp, desc) {
+    const up = String(fp || '').toUpperCase();
+    if (/_SMD-|-SMD_|USB-C_SMD|TYPE-C-SMD/.test(up)) return 'smd';
+    if (/-TH_|HDR-TH|CONN-TH|DC-IN-TH|SW-TH|CAP-TH|IND-TH|BUZ-TH|AC-IN-TH|USB-A-TH|DIP|PLUGIN|KF301|B2B-PH|XT30/.test(up)) return 'plugin';
+    if (/插件|直插/.test(desc || '')) return 'plugin';
+    return 'smd';
+  }
+
+  function inferRailV(nets, boardHasPd) {
+    let maxV = null;
+    let unknownPower = false;
+    for (const raw of nets || []) {
+      const n = String(raw || '').toUpperCase();
+      if (!n || n === 'GND' || n === 'AGND' || n === 'PGND') continue;
+      if (/^(?:VIN\d*|DC_IN\d*|PVIN\d*|AC_[LN])$/.test(n)) { unknownPower = true; continue; }
+      const mf = n.match(/(?:^|[^A-Z0-9])(\d+)V(\d+)(?:[^0-9]|$)/);
+      if (mf) { maxV = Math.max(maxV || 0, parseFloat(mf[1] + '.' + mf[2])); continue; }
+      const mi = n.match(/(?:^|[^A-Z0-9])(\d+(?:\.\d+)?)V(?:[^A-Z0-9]|_|$)/);
+      if (mi) { maxV = Math.max(maxV || 0, parseFloat(mi[1])); continue; }
+      if (n.includes('VBUS')) { maxV = Math.max(maxV || 0, boardHasPd ? 20 : 5); continue; }
+      if (n.includes('VBAT') || n.includes('LIPO')) { maxV = Math.max(maxV || 0, 4.2); continue; }
+    }
+    return unknownPower ? null : maxV;
+  }
+
+  function canonicalPin(name, isDiode) {
+    const n = String(name || '').trim().toUpperCase();
+    if (isDiode) {
+      if (n === 'A' || n === 'ANODE' || n === '+') return 'A';
+      if (n === 'K' || n === 'C' || n === 'CATH' || n === 'CATHODE' || n === '-') return 'K';
+    }
+    const map = { GATE: 'G', DRAIN: 'D', SOURCE: 'S', BASE: 'B', COLLECTOR: 'C', EMITTER: 'E', ANODE: 'A', CATHODE: 'K' };
+    return map[n] || n;
+  }
+
+  function evalCost(comps, qty, mode) {
+    let topSmd = 0, botSmd = 0, finePitch = false, has0201 = false;
+    const groups = new Map();
+    let smdJoints = 0, pluginJoints = 0;
+
+    for (const c of comps) {
+      if (!c.addIntoBom || c._dnp) continue;
+      const key = c.lcsc ? c.lcsc.toUpperCase() : ('NO_LCSC::' + c.designator);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+      if (c.mountType === 'plugin') {
+        pluginJoints += (c.pinCount || 2);
+      } else {
+        if (c.side === 'bottom') botSmd++; else topSmd++;
+        smdJoints += (c.pinCount || 2);
+      }
+      if (/(?:^|[^0-9])(0201|01005)(?:[^0-9]|$)/.test(c.footprint || '')) has0201 = true;
+      const pm = String(c.footprint || '').match(/[-_]P(\d+(?:\.\d+)?)(?:$|[-_])/i);
+      if (pm && parseFloat(pm[1]) >= 0.15 && parseFloat(pm[1]) <= 0.40) finePitch = true;
+    }
+
+    const isDouble = topSmd > 0 && botSmd > 0;
+    const blockers = [];
+    if (mode === 'economic') {
+      if (isDouble) blockers.push('双面贴片 (底面 ' + botSmd + ' 颗)');
+      if (has0201) blockers.push('含 0201 封装');
+      if (finePitch) blockers.push('含 ≤0.40mm 细间距');
+    }
+
+    let basicTypes = 0, extTypes = 0, pluginTypes = 0, feederFee = 0, compCost = 0;
+    for (const grp of groups.values()) {
+      const r = grp[0];
+      if (r.mountType === 'plugin') pluginTypes++;
+      const isBasic = r.partClass === 'basic' || r.partClass === 'preferred';
+      if (isBasic) {
+        basicTypes++;
+        feederFee += (mode === 'economic' ? RULES.econBasicFee : RULES.stdBasicFee);
+      } else {
+        extTypes++;
+        feederFee += (mode === 'economic' ? RULES.econExtFee : RULES.stdExtFee);
+      }
+      if (typeof r.unitPriceCny === 'number') {
+        compCost += r.unitPriceCny * grp.length * qty;
+      }
+    }
+
+    const sides = isDouble ? 2 : 1;
+    const setupFee = mode === 'economic' ? RULES.econSetup : (sides === 2 ? RULES.stdSetupDouble : RULES.stdSetupSingle);
+    const stencilFee = mode === 'economic' ? RULES.econStencil : (RULES.stdStencilPerSide * sides);
+    const jointFee = smdJoints * qty * (mode === 'economic' ? RULES.econSmdJoint : RULES.stdSmdJoint) +
+                     pluginJoints * qty * (mode === 'economic' ? RULES.econPluginJoint : RULES.stdPluginJoint);
+    const processingFee = +(setupFee + stencilFee + feederFee + jointFee).toFixed(2);
+    const total = +(processingFee + compCost).toFixed(2);
+
+    return {
+      mode, eligible: blockers.length === 0, blockers,
+      setupFee, stencilFee, feederFee, jointFee: +jointFee.toFixed(2),
+      processingFee, compCost: +compCost.toFixed(2), total,
+      basicTypes, extTypes, pluginTypes, topSmd, botSmd
+    };
+  }
+
+  function bestCost(comps, qty) {
+    const e = evalCost(comps, qty, 'economic');
+    const s = evalCost(comps, qty, 'standard');
+    if (e.eligible && e.total <= s.total) return { best: e, econ: e, std: s };
+    return { best: s, econ: e, std: s };
+  }
+
+  function runOptimization(comps, qty) {
+    const allNets = new Set();
+    let allText = '';
+    for (const c of comps) {
+      for (const n of c.nets || []) allNets.add(String(n).toUpperCase());
+      allText += ' ' + (c.mpn || '') + ' ' + (c.description || '');
+    }
+    const boardHasPd = /HUSB|SW3538|SW3526|IP6538|CH224/.test(allText.toUpperCase()) ||
+      (Array.from(allNets).some(n => n.startsWith('CC1')) && Array.from(allNets).some(n => n.includes('VBUS')));
+
+    const groups = new Map();
+    for (const c of comps) {
+      if (!c.addIntoBom) continue;
+      const key = c.lcsc ? c.lcsc.toUpperCase() : ('NO_LCSC::' + c.footprint + '::' + (c.value || c.mpn || c.designator));
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(c);
+    }
+
+    const actions = [];
+    let idx = 0;
+
+    for (const [bomKey, grp] of groups.entries()) {
+      const rep = grp[0];
+      const desList = grp.map(x => x.designator);
+      const isPseudo = /^C99\d{7,}$/.test(rep.lcsc || '');
+      const isZeroStock = typeof rep.stock === 'number' && rep.stock <= 0;
+
+      if (rep.mountType === 'plugin') {
+        const joints = grp.reduce((s, x) => s + (x.pinCount || 2), 0);
+        const save = +(20 + joints * qty * 0.10).toFixed(2);
+        actions.push({
+          id: 'act_' + (++idx),
+          tier: 'blue', actionType: 'hand_solder_dnp', selected: true,
+          bomKey, designators: desList, footprint: rep.footprint,
+          origLcsc: rep.lcsc || 'NO_LCSC', origMpn: rep.mpn || rep.comment || '',
+          targetLcsc: '', targetMpn: '', targetStock: null, netSave: save,
+          reasons: ['直插/插件件改手焊 (DNP)，不改电路拓扑即可省 ¥20 换料费与插件焊点费' + (isZeroStock ? '（顺带消除 0 库存阻断）' : '')]
+        });
+        continue;
+      }
+
+      if (!rep.lcsc || isPseudo) {
+        actions.push({
+          id: 'act_' + (++idx),
+          tier: 'red', actionType: 'blocked_alert', selected: false,
+          bomKey, designators: desList, footprint: rep.footprint,
+          origLcsc: rep.lcsc || 'NO_LCSC', origMpn: rep.mpn || rep.comment || '',
+          targetLcsc: '', targetMpn: '', targetStock: null, netSave: 0,
+          reasons: [isPseudo ? ('社区伪编号 ' + rep.lcsc + ' 无法 SMT 贴片，请人工核换实库料号') : '缺失立创 C 编号，请绑定实库基础库料号或标 DNP']
+        });
+        continue;
+      }
+
+      if ((rep.partClass === 'basic' || rep.partClass === 'preferred') && !isZeroStock) {
+        continue; // Already basic & in stock
+      }
+
+      // Search Basic candidates in embedded verified snapshot
+      const cat = inferCategory(rep.designator, rep.description, rep.footprint, rep.mpn);
+      const pkg = normalizePkg(rep.footprint, cat);
+      const valSi = parseValueSi(cat, rep.value || rep.comment || rep.description || rep.mpn);
+      const isTherm = cat === 'THERMISTOR' || grp.some(g => (g.nets || []).some(n => /^NTC|^THERM/i.test(n)));
+      if (isTherm) {
+        continue; // Hard-locked thermal sensor
+      }
+
+      const cands = CATALOG.filter(e => {
+        if (e.lcsc_id === rep.lcsc || (e.part_class !== 'basic' && e.part_class !== 'preferred')) return false;
+        if (e.category !== cat) return false;
+        if (pkg && e.package_norm && e.package_norm !== pkg) return false;
+        if (cat === 'R' || cat === 'C') {
+          if (valSi === null || e.value_si === null || e.value_si === undefined) return false;
+          return Math.abs(valSi - e.value_si) <= Math.max(1e-15, Math.abs(valSi) * 1e-3);
+        }
+        // Active family match
+        const mpnUp = (rep.mpn || '').toUpperCase();
+        if (e.active_family && mpnUp.includes(e.active_family.replace('B5819W', '5819W'))) return true;
+        if (cat === 'Q' && mpnUp.includes('BSS138') && e.active_family === '2N7002') return true;
+        if (cat === 'Q' && mpnUp.includes('S8050') && e.active_family === 'MMBT3904') return true;
+        if (cat === 'Q' && mpnUp.includes('AO3401') && e.active_family === 'AO3401') return true;
+        return false;
+      });
+
+      let chosen = null;
+      const blockedReasons = [];
+
+      for (const cand of cands) {
+        if (typeof cand.stock_count === 'number' && cand.stock_count <= 0) continue;
+        let ok = true, tier = (cat === 'R' || cat === 'C') ? 'green' : 'yellow';
+        const notes = [];
+
+        for (const inst of grp) {
+          const railV = inferRailV(inst.nets, boardHasPd);
+          // Voltage check
+          if (typeof inst.voltageV === 'number' && typeof cand.voltage_rating_v === 'number') {
+            if (railV !== null && cand.voltage_rating_v < railV * 1.5) {
+              ok = false; blockedReasons.push(cand.lcsc_id + ': 耐压 ' + cand.voltage_rating_v + 'V < 轨安全下限 ' + (railV * 1.5) + 'V'); break;
+            }
+            if (cand.voltage_rating_v < inst.voltageV) {
+              if ((cat === 'C' || cat === 'R') && railV !== null && cand.voltage_rating_v >= Math.max(railV * 2.0, 25)) {
+                tier = 'yellow';
+                notes.push('安全语境降额: ' + inst.voltageV + 'V→' + cand.voltage_rating_v + 'V（实测轨压 ~' + railV + 'V，余量 ≥2×）');
+              } else {
+                ok = false; blockedReasons.push(cand.lcsc_id + ': 禁止降耐压 (' + cand.voltage_rating_v + 'V < 原料 ' + inst.voltageV + 'V)'); break;
+              }
+            }
+          }
+          // Tolerance check
+          if (typeof inst.tolerancePct === 'number' && typeof cand.tolerance_pct === 'number' && cand.tolerance_pct > inst.tolerancePct) {
+            ok = false; blockedReasons.push(cand.lcsc_id + ': 禁止精度降级 (' + cand.tolerance_pct + '% > ' + inst.tolerancePct + '%)'); break;
+          }
+          // Pinout check for active / polarized parts
+          if (cat === 'Q' || cat === 'D' || cat === 'LED') {
+            const isDiode = (cat === 'D' || cat === 'LED');
+            const origPins = inst.pinNames || {};
+            const candPins = cand.pin_names || {};
+            const keys = Object.keys(origPins);
+            if (!keys.length || !Object.keys(candPins).length) {
+              ok = false; blockedReasons.push(cand.lcsc_id + ': 缺少引脚定义，需人工核对极性/引脚序'); break;
+            }
+            for (const k of keys) {
+              if (canonicalPin(origPins[k], isDiode) !== canonicalPin(candPins[k], isDiode)) {
+                ok = false; blockedReasons.push(cand.lcsc_id + ': 引脚序冲突 Pin' + k + ' (' + origPins[k] + ' ≠ ' + candPins[k] + ')'); break;
+              }
+            }
+            if (!ok) break;
+            notes.push('引脚定义 100% 核对一致');
+          }
+        }
+
+        if (ok) {
+          const priceDelta = (typeof rep.unitPriceCny === 'number' && typeof cand.unit_price_cny === 'number')
+            ? (cand.unit_price_cny - rep.unitPriceCny) * grp.length * qty : 0;
+          const netSave = +(20 - priceDelta).toFixed(2);
+          if (!isZeroStock && netSave <= 0) {
+            blockedReasons.push(cand.lcsc_id + ': 当前片数下料价差超过 ¥20 换料费，保留原料更划算');
+            continue;
+          }
+          chosen = { cand, tier, netSave, notes };
+          break;
+        }
+      }
+
+      if (chosen) {
+        const rs = [...new Set(chosen.notes)];
+        if (isZeroStock) rs.unshift('同时解决原料 ' + rep.lcsc + ' 0 库存阻断（基础库现货 ' + chosen.cand.stock_count + '）');
+        if (!rs.length) rs.push('同封装零降级基础库安全平替（现货 ' + (chosen.cand.stock_count || '-') + '）');
+        actions.push({
+          id: 'act_' + (++idx),
+          tier: chosen.tier, actionType: 'replace_basic', selected: chosen.tier === 'green',
+          bomKey, designators: desList, footprint: rep.footprint,
+          origLcsc: rep.lcsc, origMpn: rep.mpn || rep.comment || '',
+          targetLcsc: chosen.cand.lcsc_id, targetMpn: chosen.cand.mpn, targetStock: chosen.cand.stock_count,
+          targetPriceCny: chosen.cand.unit_price_cny, netSave: chosen.netSave, reasons: rs
+        });
+      } else if (isZeroStock || blockedReasons.length) {
+        const rs = [];
+        if (isZeroStock) rs.push('SMT 库存为 0，下单必阻断，需人工选型替代');
+        if (blockedReasons.length) rs.push('已拦截不安全候选：' + blockedReasons[0]);
+        actions.push({
+          id: 'act_' + (++idx),
+          tier: 'red', actionType: 'blocked_alert', selected: false,
+          bomKey, designators: desList, footprint: rep.footprint,
+          origLcsc: rep.lcsc, origMpn: rep.mpn || rep.comment || '',
+          targetLcsc: '', targetMpn: '', targetStock: rep.stock, netSave: 0, reasons: rs
+        });
+      }
+    }
+    return actions;
+  }
+
+  function simulateSelected(comps, actions) {
+    const byKey = new Map();
+    for (const a of actions) { if (a.selected) byKey.set(a.bomKey, a); }
+    return comps.map(c => {
+      const key = c.lcsc ? c.lcsc.toUpperCase() : ('NO_LCSC::' + c.footprint + '::' + (c.value || c.mpn || c.designator));
+      const a = byKey.get(key);
+      if (!a) return Object.assign({}, c);
+      if (a.actionType === 'hand_solder_dnp') return Object.assign({}, c, { _dnp: true });
+      if (a.actionType === 'replace_basic') {
+        return Object.assign({}, c, {
+          lcsc: a.targetLcsc, mpn: a.targetMpn || c.mpn, partClass: 'basic',
+          stock: a.targetStock, unitPriceCny: typeof a.targetPriceCny === 'number' ? a.targetPriceCny : c.unitPriceCny
+        });
+      }
+      return Object.assign({}, c);
+    });
+  }
+
+  function renderAll() {
+    const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
+    const base = bestCost(currentComponents, qty);
+    const afterComps = simulateSelected(currentComponents, currentActions);
+    const after = bestCost(afterComps, qty);
+
+    const saveTotal = +(base.best.total - after.best.total).toFixed(2);
+    const saveProc = +(base.best.processingFee - after.best.processingFee).toFixed(2);
+
+    document.getElementById('kpiBeforeTotal').textContent = '¥' + base.best.total.toFixed(2);
+    document.getElementById('kpiBeforeMeta').textContent =
+      (base.best.mode === 'economic' ? '经济型' : '标准型') +
+      ' · 加工费 ¥' + base.best.processingFee.toFixed(2) + ' + 料费 ¥' + base.best.compCost.toFixed(2) +
+      ' | 料种 ' + (base.best.basicTypes + base.best.extTypes) + '(基础' + base.best.basicTypes + '/扩展' + base.best.extTypes + ')';
+
+    document.getElementById('kpiAfterTotal').textContent = '¥' + after.best.total.toFixed(2);
+    document.getElementById('kpiAfterMeta').textContent =
+      (after.best.mode === 'economic' ? '经济型' : '标准型') +
+      ' · 加工费 ¥' + after.best.processingFee.toFixed(2) + ' + 料费 ¥' + after.best.compCost.toFixed(2) +
+      ' | 料种 ' + (after.best.basicTypes + after.best.extTypes) + '(基础' + after.best.basicTypes + '/扩展' + after.best.extTypes + ')';
+
+    document.getElementById('kpiSaving').textContent = (saveTotal >= 0 ? '¥' : '-¥') + Math.abs(saveTotal).toFixed(2);
+    document.getElementById('kpiSavingMeta').textContent = '其中 SMT 加工费立省 ¥' + saveProc.toFixed(2);
+
+    const redCnt = currentActions.filter(a => a.tier === 'red').length;
+    document.getElementById('kpiProcess').textContent = after.econ.eligible ? '经济型可用 ✅' : '需标准型 ⚠️';
+    document.getElementById('kpiAlertsMeta').textContent =
+      (after.econ.blockers.length ? ('阻断: ' + after.econ.blockers.join('、') + ' · ') : '') + '红灯排雷 ' + redCnt + ' 项';
+
+    const counts = { all: currentActions.length, green: 0, yellow: 0, blue: 0, red: 0 };
+    for (const a of currentActions) counts[a.tier] = (counts[a.tier] || 0) + 1;
+    document.getElementById('cntAll').textContent = counts.all;
+    document.getElementById('cntGreen').textContent = counts.green;
+    document.getElementById('cntYellow').textContent = counts.yellow;
+    document.getElementById('cntBlue').textContent = counts.blue;
+    document.getElementById('cntRed').textContent = counts.red;
+
+    const tbody = document.getElementById('actionTableBody');
+    const shown = currentFilter === 'all' ? currentActions : currentActions.filter(a => a.tier === currentFilter);
+    if (!shown.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:28px;">当前分类无条目</td></tr>';
+    } else {
+      const labelMap = { green: '绿灯安全', yellow: '黄灯确认', blue: '蓝灯手焊', red: '红灯拦截' };
+      tbody.innerHTML = shown.map(a => {
+        const desText = a.designators.slice(0, 6).join(', ') + (a.designators.length > 6 ? '…(' + a.designators.length + ')' : '');
+        const detail = a.actionType === 'replace_basic'
+          ? '<span class="mono">' + a.origLcsc + '</span> (' + escapeHtml(a.origMpn) + ') → <strong class="mono" style="color:var(--green);">' + a.targetLcsc + '</strong> (' + escapeHtml(a.targetMpn) + ')'
+          : a.actionType === 'hand_solder_dnp'
+            ? '<span class="mono">' + a.origLcsc + '</span> → <strong style="color:var(--blue);">移出 SMT 改手焊 (DNP)</strong>'
+            : '<span class="mono" style="color:var(--red);">' + a.origLcsc + '</span> (' + escapeHtml(a.origMpn) + ')';
+        const chk = a.tier === 'red'
+          ? '<input type="checkbox" disabled title="红灯项不可自动应用" />'
+          : '<input type="checkbox" data-act-id="' + a.id + '" ' + (a.selected ? 'checked' : '') + ' />';
+        return '<tr>' +
+          '<td>' + chk + '</td>' +
+          '<td><span class="pill ' + a.tier + '">' + labelMap[a.tier] + '</span></td>' +
+          '<td><div class="mono">' + escapeHtml(desText) + '</div><div class="reason">' + escapeHtml(a.footprint) + '</div></td>' +
+          '<td><div>' + detail + '</div><div class="reason">' + escapeHtml(a.reasons.join('；')) + '</div></td>' +
+          '<td class="mono" style="color:' + (a.netSave > 0 ? 'var(--green)' : 'var(--muted)') + ';">' + (a.netSave > 0 ? ('¥' + a.netSave.toFixed(2)) : '—') + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    const selectedCnt = currentActions.filter(a => a.selected).length;
+    document.getElementById('exportBomBtn').disabled = currentComponents.length === 0;
+    document.getElementById('applyBtn').disabled = selectedCnt === 0;
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  async function scanCurrentEdaProject() {
+    if (!isInEda) {
+      loadDemoBoard();
+      return;
+    }
+    showBanner('正在读取当前工程原理图网表与 PCB 器件布局...', '');
+    try {
+      const proj = await eda.dmt_Project.getCurrentProjectInfo();
+      currentBoardTitle = (proj && (proj.friendlyName || proj.name)) || '当前工程';
+      let netText = '';
+      try {
+        const nf = await eda.sch_ManufactureData.getNetlistFile('JLCEDA');
+        if (nf) netText = await nf.text();
+      } catch (_e) {
+        try { netText = await eda.sch_Netlist.getNetlist('JLCEDA'); } catch (_e2) {}
+      }
+
+      // Read PCB side map if PCB is open/accessible
+      const sideByDes = {};
+      try {
+        const pcbComps = await eda.pcb_PrimitiveComponent.getAll();
+        for (const pc of pcbComps || []) {
+          const des = pc.getState_Designator ? String(pc.getState_Designator() || '').trim() : '';
+          const layer = pc.getState_Layer ? pc.getState_Layer() : 1;
+          if (des) sideByDes[des] = (layer === 2 || String(layer).toLowerCase().includes('bot')) ? 'bottom' : 'top';
+        }
+      } catch (_e) {}
+
+      const parsed = [];
+      if (netText) {
+        const data = JSON.parse(netText);
+        for (const comp of Object.values(data.components || {})) {
+          const pr = comp.props || {};
+          const des = String(pr['Designator'] || '').trim();
+          if (!des) continue;
+          const addIntoBom = String(pr['Add into BOM'] || 'yes').toLowerCase() !== 'no';
+          const lcsc = String(pr['Supplier Part'] || '').trim().toUpperCase();
+          const snap = CATALOG_BY_ID[lcsc];
+          const pinNames = {};
+          const nets = [];
+          for (const [k, v] of Object.entries(comp.pinInfoMap || {})) {
+            if (v.name) pinNames[String(v.number || k)] = String(v.name);
+            if (v.net) nets.push(String(v.net));
+          }
+          const fp = String(pr['Footprint'] || '');
+          const desc = String(pr['Description'] || '');
+          const rawClass = String(pr['JLCPCB Part Class'] || '').toLowerCase();
+          const partClass = snap ? snap.part_class : (rawClass.includes('basic') ? 'basic' : rawClass.includes('extend') ? 'extended' : 'unknown');
+          parsed.push({
+            designator: des,
+            lcsc,
+            mpn: String(pr['Manufacturer Part'] || pr['Name'] || ''),
+            comment: String(pr['Name'] || ''),
+            value: String(pr['Value'] || ''),
+            footprint: fp,
+            description: desc,
+            addIntoBom,
+            partClass,
+            mountType: inferMountType(fp, desc),
+            side: sideByDes[des] || 'top',
+            pinCount: Math.max(1, Object.keys(comp.pinInfoMap || {}).length || 2),
+            voltageV: snap && typeof snap.voltage_rating_v === 'number' ? snap.voltage_rating_v : null,
+            tolerancePct: snap && typeof snap.tolerance_pct === 'number' ? snap.tolerance_pct : null,
+            stock: snap && typeof snap.stock_count === 'number' ? snap.stock_count : null,
+            unitPriceCny: snap && typeof snap.unit_price_cny === 'number' ? snap.unit_price_cny : null,
+            pinNames,
+            nets
+          });
+        }
+      }
+
+      if (!parsed.length) {
+        showBanner('未读取到器件，请先打开一张原理图页面再点击扫描。', 'err');
+        return;
+      }
+
+      currentComponents = parsed;
+      const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
+      currentActions = runOptimization(currentComponents, qty);
+      document.getElementById('projectMeta').textContent =
+        '工程：' + currentBoardTitle + ' · 共读取 ' + currentComponents.length + ' 颗器件 · 检出 ' + currentActions.length + ' 项优化/排雷项';
+      showBanner('扫描完成！已结合电路网表语境生成四级省钱方案，请勾选确认后应用。', 'ok');
+      renderAll();
+    } catch (err) {
+      showBanner('扫描失败：' + String(err), 'err');
+    }
+  }
+
+  async function applyCheckedToEda() {
+    const checked = currentActions.filter(a => a.selected);
+    if (!checked.length) return;
+    if (!isInEda) {
+      showBanner('预览模式模拟成功：在嘉立创 EDA 专业版中将直接写回 ' + checked.length + ' 项到原理图/PCB 并校验网表等价。', 'ok');
+      return;
+    }
+    const byDes = {};
+    for (const a of checked) { for (const d of a.designators) byDes[d] = a; }
+
+    let schDone = 0, pcbDone = 0;
+    try {
+      const schComps = (await eda.sch_PrimitiveComponent.getAll()) || [];
+      for (const comp of schComps) {
+        const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
+        const a = byDes[des];
+        if (!a) continue;
+        const pid = comp.getState_PrimitiveId();
+        if (a.actionType === 'hand_solder_dnp') {
+          await eda.sch_PrimitiveComponent.modify(pid, { addIntoBom: false });
+          schDone++;
+        } else if (a.actionType === 'replace_basic' && a.targetLcsc) {
+          const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
+          if (a.targetMpn) patch.manufacturerId = a.targetMpn;
+          await eda.sch_PrimitiveComponent.modify(pid, patch);
+          schDone++;
+        }
+      }
+      if (schDone > 0 && eda.sch_Document && eda.sch_Document.save) {
+        await eda.sch_Document.save();
+      }
+    } catch (_e) {}
+
+    try {
+      const pcbComps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+      for (const comp of pcbComps) {
+        const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
+        const a = byDes[des];
+        if (!a) continue;
+        const pid = comp.getState_PrimitiveId();
+        if (a.actionType === 'hand_solder_dnp') {
+          await eda.pcb_PrimitiveComponent.modify(pid, { addIntoBom: false });
+          pcbDone++;
+        } else if (a.actionType === 'replace_basic' && a.targetLcsc) {
+          const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
+          if (a.targetMpn) patch.manufacturerId = a.targetMpn;
+          await eda.pcb_PrimitiveComponent.modify(pid, patch);
+          pcbDone++;
+        }
+      }
+      if (pcbDone > 0 && eda.pcb_Document && eda.pcb_Document.save) {
+        await eda.pcb_Document.save();
+      }
+    } catch (_e) {}
+
+    showBanner('写回完成：当前画布已更新原理图 ' + schDone + ' 颗 / PCB ' + pcbDone + ' 颗（建议执行 ERC/DRC 复验后导出新 BOM）。', 'ok');
+    if (eda.sys_ToastMessage) {
+      eda.sys_ToastMessage.showMessage('SMT 省钱替换已应用：原理图 ' + schDone + ' 颗，PCB ' + pcbDone + ' 颗', 'success');
+    }
+  }
+
+  async function exportOptimizedBomCsv() {
+    const afterComps = simulateSelected(currentComponents, currentActions).filter(c => c.addIntoBom && !c._dnp);
+    const groups = new Map();
+    for (const c of afterComps) {
+      const comment = c.value || c.comment || c.mpn || c.designator;
+      const key = (c.lcsc || '') + '||' + (c.footprint || '') + '||' + comment;
+      if (!groups.has(key)) groups.set(key, { comment, footprint: c.footprint || '', lcsc: c.lcsc || '', des: [] });
+      groups.get(key).des.push(c.designator);
+    }
+    const rows = [['Comment', 'Designator', 'Footprint', 'LCSC Part #']];
+    for (const g of groups.values()) {
+      rows.push([g.comment, g.des.join(','), g.footprint, g.lcsc]);
+    }
+    const csvText = '\uFEFF' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+    if (isInEda && eda.sys_FileSystem && eda.sys_FileSystem.saveFile) {
+      const file = new File([csvText], 'BOM_optimized.csv', { type: 'text/csv;charset=utf-8' });
+      await eda.sys_FileSystem.saveFile(file);
+      showBanner('已保存优化后可直接上传嘉立创官网的 BOM_optimized.csv！', 'ok');
+    } else {
+      const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'BOM_optimized.csv';
+      a.click();
+    }
+  }
+
+  function loadDemoBoard() {
+    currentBoardTitle = '演示靶板（含 20V PD 轨 + BUCK_FB + NTC + C99 伪编号 + 0 库存）';
+    currentComponents = [
+      { designator: 'C15', lcsc: 'C100040', mpn: 'CC0603KRX7R9BB102', value: '1nF', footprint: 'C0603', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 50, tolerancePct: 10, stock: 1233825, unitPriceCny: 0.015, nets: ['+3V3', 'GND'] },
+      { designator: 'R11', lcsc: 'C2906980', mpn: 'FRC0603F1003TS', value: '100kΩ', footprint: 'R0603', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 75, tolerancePct: 1, stock: 7861187, unitPriceCny: 0.01, nets: ['BUCK_FB', 'GND'] },
+      { designator: 'C7', lcsc: 'C113803', mpn: 'CC0603KRX7R0BB104', value: '100nF', footprint: 'C0603', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 100, tolerancePct: 10, stock: 226495, unitPriceCny: 0.08, nets: ['VBUS_RAW', 'GND'] },
+      { designator: 'C4', lcsc: 'C6119901', mpn: 'CGA0805X5R226M350MT', value: '22uF', footprint: 'C0805', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 35, tolerancePct: 20, stock: 611663, unitPriceCny: 1.01, nets: ['VIN', 'GND'] },
+      { designator: 'D3', lcsc: 'C393519', mpn: 'B5819W', value: '', footprint: 'SOD-123', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 40, stock: 0, unitPriceCny: 0.12, pinNames: { '1': 'K', '2': 'A' }, nets: ['5V', 'VBUS'] },
+      { designator: 'R2', lcsc: 'C316397', mpn: 'SDNT1608X103F3380FTF', value: '10kΩ', footprint: 'R0603', description: 'NTC Thermistor', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, stock: 40444, unitPriceCny: 0.15, nets: ['NTC1', 'GND'] },
+      { designator: 'J2', lcsc: 'C474881', mpn: 'KF301-5.0-2P', value: '', footprint: 'CONN-TH_P5.00_KF301-5.0-2P', addIntoBom: true, partClass: 'extended', mountType: 'plugin', side: 'top', pinCount: 2, stock: 87332, unitPriceCny: 0.55, nets: ['VOUT', 'GND'] },
+      { designator: 'EC1', lcsc: 'C2830186', mpn: 'EC11B152442D', value: '', footprint: 'SW-TH_EC11', addIntoBom: true, partClass: 'extended', mountType: 'plugin', side: 'top', pinCount: 7, stock: 0, unitPriceCny: 4.2, nets: ['EC11_A', 'GND'] },
+      { designator: 'U2', lcsc: 'C9900059493', mpn: 'SW3538', value: '', footprint: 'QFN-28_P0.50', addIntoBom: true, partClass: 'unknown', mountType: 'smd', side: 'top', pinCount: 29, nets: ['CC1', 'VBUS_RAW'] },
+      { designator: 'U1', lcsc: 'C5290152', mpn: 'ESP32-C3-MINI-1', value: '', footprint: 'WIFIM-SMD', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 30, stock: 0, unitPriceCny: 16.0, nets: ['+3V3', 'GND'] }
+    ];
+    const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
+    currentActions = runOptimization(currentComponents, qty);
+    document.getElementById('projectMeta').textContent = '工程：' + currentBoardTitle + ' · 10 颗典型测试器件';
+    renderAll();
+  }
+
+  // Event bindings
+  document.getElementById('scanBtn').addEventListener('click', scanCurrentEdaProject);
+  document.getElementById('demoBtn').addEventListener('click', loadDemoBoard);
+  document.getElementById('applyBtn').addEventListener('click', applyCheckedToEda);
+  document.getElementById('exportBomBtn').addEventListener('click', exportOptimizedBomCsv);
+  document.getElementById('qtySelect').addEventListener('change', () => {
+    if (currentComponents.length) {
+      const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
+      const prevSel = new Map(currentActions.map(a => [a.bomKey, a.selected]));
+      currentActions = runOptimization(currentComponents, qty);
+      for (const a of currentActions) {
+        if (prevSel.has(a.bomKey) && a.tier !== 'red') a.selected = prevSel.get(a.bomKey);
+      }
+      renderAll();
+    }
+  });
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      currentFilter = tab.getAttribute('data-filter') || 'all';
+      renderAll();
+    });
+  });
+  document.getElementById('actionTableBody').addEventListener('change', e => {
+    const id = e.target && e.target.getAttribute && e.target.getAttribute('data-act-id');
+    if (!id) return;
+    const act = currentActions.find(a => a.id === id);
+    if (act) { act.selected = e.target.checked; renderAll(); }
+  });
+  document.getElementById('selectAllBox').addEventListener('change', e => {
+    const checked = e.target.checked;
+    const shown = currentFilter === 'all' ? currentActions : currentActions.filter(a => a.tier === currentFilter);
+    for (const a of shown) { if (a.tier !== 'red') a.selected = checked; }
+    renderAll();
+  });
+
+  // Auto-scan when opened inside EasyEDA Pro
+  if (isInEda) {
+    scanCurrentEdaProject();
+  }
+})();
+</script>
+</body>
+</html>

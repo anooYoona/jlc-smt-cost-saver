@@ -5,8 +5,8 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
-dist/
-build/
+/dist/
+/build/
 
 # Node / EasyEDA Extension build outputs
 extension/node_modules/

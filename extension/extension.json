@@ -1,0 +1,87 @@
+{
+  "name": "jlc-smt-cost-saver",
+  "uuid": "7c9e2a4b8f1d4e6a9b3c5d7e8f0a1b2c",
+  "displayName": "嘉立创 SMT 选料省钱助手",
+  "description": "懂电路语境的 AI + EDA 降本体检与安全基础库替换助手：经济型/标准型拆账、防烧板红线拦截、一键写回与官网对账 BOM 导出。",
+  "version": "0.1.0",
+  "publisher": "JLC SMT Cost Saver",
+  "engines": {
+    "eda": "^2.2.0"
+  },
+  "license": "MIT",
+  "categories": [
+    "Schematic",
+    "PCB",
+    "Project"
+  ],
+  "keywords": [
+    "SMT",
+    "BOM",
+    "JLCPCB",
+    "Basic Part",
+    "省钱",
+    "基础库",
+    "降本"
+  ],
+  "images": {
+    "logo": "./images/logo.png"
+  },
+  "entry": "./dist/index",
+  "dependentExtensions": {},
+  "headerMenus": {
+    "home": [
+      {
+        "id": "jlcSmtSaverHome",
+        "title": "SMT 省钱助手",
+        "menuItems": [
+          {
+            "id": "openSmtSaverPanelHome",
+            "title": "一键体检与省钱面板...",
+            "registerFn": "openCostSaverPanel"
+          },
+          {
+            "id": "aboutSmtSaverHome",
+            "title": "关于与安全红线说明",
+            "registerFn": "showAbout"
+          }
+        ]
+      }
+    ],
+    "sch": [
+      {
+        "id": "jlcSmtSaverSch",
+        "title": "SMT 省钱助手",
+        "menuItems": [
+          {
+            "id": "openSmtSaverPanelSch",
+            "title": "一键体检与省钱面板...",
+            "registerFn": "openCostSaverPanel"
+          },
+          {
+            "id": "aboutSmtSaverSch",
+            "title": "关于与安全红线说明",
+            "registerFn": "showAbout"
+          }
+        ]
+      }
+    ],
+    "pcb": [
+      {
+        "id": "jlcSmtSaverPcb",
+        "title": "SMT 省钱助手",
+        "menuItems": [
+          {
+            "id": "openSmtSaverPanelPcb",
+            "title": "一键体检与省钱面板...",
+            "registerFn": "openCostSaverPanel"
+          },
+          {
+            "id": "aboutSmtSaverPcb",
+            "title": "关于与安全红线说明",
+            "registerFn": "showAbout"
+          }
+        ]
+      }
+    ]
+  }
+}

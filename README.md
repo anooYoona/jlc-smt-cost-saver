@@ -77,7 +77,25 @@ uv run jlc-smt-saver export-order \
   --gerber /path/to/Gerber.zip \
   --out ./jlc_checkout_verify \
   --qty 5
+
+# 评估双面贴片背面零星器件翻回正面的无干涉落位坐标（解锁经济型免钢网）
+uv run jlc-smt-saver flip-check --project /path/to/MyBoard.eprj3
+
+# 原地（或克隆副本）安全写回 `.eprj3` 原理图与 PCB，并自动跑完 format validate + 冷重开网表等价 + ERC/DRC 零回归闭环
+uv run jlc-smt-saver apply \
+  --project /path/to/MyBoard.eprj3 \
+  --out-project ./MyBoard_optimized \
+  --tiers green,yellow,blue \
+  --qty 5
 ```
+
+### 3. 安装嘉立创 EDA 专业版 `.eext` 交互式扩展面板
+1. 重新打包（或直接取 `extension/build/dist/jlc-smt-cost-saver_v0.1.0.eext`）：
+   ```bash
+   python3 extension/build_eext.py
+   ```
+2. 在嘉立创 EDA 专业版中点击 **高级 → 扩展管理器 → 导入**，选中 `.eext` 安装包启用；
+3. 打开任意原理图或 PCB，点击顶部菜单 **SMT 省钱助手 → 一键体检与省钱面板...** 即可可视化扫描、勾选并一键写回。
 
 ---
 
