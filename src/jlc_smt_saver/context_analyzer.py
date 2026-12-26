@@ -35,6 +35,8 @@ _ESD_DATA_NET_RE = re.compile(
     r"(?:^|_)(?:USB_DP|USB_DN|USB_D|D\+|D-|CC1|CC2|CANH|CANL|ETH|HDMI)(?:$|_)",
     re.IGNORECASE,
 )
+_THERMISTOR_NET_RE = re.compile(r"(?:^|_)(?:NTC\d*|PTC\d*|THERM\d*)(?:$|_)", re.IGNORECASE)
+_UNKNOWN_POWER_NET_RE = re.compile(r"(?:^|_)(?:VIN\d*|DC_IN\d*|PVIN\d*|HV_?IN|AC_?[LN])(?:$|_)", re.IGNORECASE)
 
 
 def _infer_net_voltage_v(net_name: str, board_has_pd: bool = False) -> Optional[float]:
@@ -55,8 +57,9 @@ def _infer_net_voltage_v(net_name: str, board_has_pd: bool = False) -> Optional[
         return 20.0 if board_has_pd else 5.0
     if "VBAT" in n or "BATT" in n or "LIPO" in n:
         return 4.2
-    if "VIN" in n or "DC_IN" in n:
-        return 12.0
+    # Never guess numeric voltage for generic VIN / DC_IN nets (could be 12V, 24V, 28V, or 48V!)
+    if _UNKNOWN_POWER_NET_RE.search(n):
+        return None
     if n in ("VOUT", "VOUT_RAW") and board_has_pd:
         return 20.0
     if any(k in n for k in ("ESP_", "MCU_", "ADC", "I2C", "SDA", "SCL", "TXD", "RXD", "PWM", "SW_")):
@@ -76,18 +79,26 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
     """Extract deterministic electrical sensitivity & redline locks from component nets."""
     all_nets = {net for c in components for net in c.nets}
     all_text = " ".join(f"{c.mpn} {c.comment} {c.description}" for c in components).upper()
-    board_has_pd = any("HUSB" in all_text or "PD" in n.upper() for n in all_nets) or (
-        "CC1" in all_nets and "CC2" in all_nets and ("VBUS_RAW" in all_nets or "HUSB_VSET" in all_nets)
+    board_has_pd = (
+        any(tok in all_text for tok in ("HUSB", "SW3538", "SW3526", "SW3518", "IP6538", "IP2721", "CH224"))
+        or any("PD" in n.upper() for n in all_nets)
+        or (
+            any(n.upper().startswith("CC1") for n in all_nets)
+            and any(n.upper().startswith("CC2") for n in all_nets)
+            and any("VBUS" in n.upper() or "VSET" in n.upper() for n in all_nets)
+        )
     )
 
     # Estimate the board's highest power rail so unnamed switching/bootstrap nets can
     # still evaluate whether a 50V/100V basic capacitor maintains >= 2x board-max margin.
+    # If the board contains unknown high-power rails (VIN / AC_IN / 220V), do NOT invent a low bound.
     board_rail_voltages = [
         v for n in all_nets if (v := _infer_net_voltage_v(n, board_has_pd=board_has_pd)) is not None
     ]
     board_max_rail_v = max(board_rail_voltages) if board_rail_voltages else None
-    board_has_hv_boost = any(
-        re.search(r"(?:^|_)(?:HV|HIGH_V|BOOST_OUT|FLYBACK)(?:$|_)", n, re.IGNORECASE)
+    board_has_unknown_hv = any(
+        _UNKNOWN_POWER_NET_RE.search(n)
+        or re.search(r"(?:^|_)(?:HV|HIGH_V|BOOST_OUT|FLYBACK|AC_IN|220V)(?:$|_)", n, re.IGNORECASE)
         for n in all_nets
     )
 
@@ -102,9 +113,14 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
         lock_diel = False
         lock_pinout = prefix in {"Q", "U", "D", "LED", "VR", "IC"}
 
+        has_unknown_non_gnd = False
         for net in comp.nets:
+            if net.upper() in ("GND", "AGND", "PGND", "DGND"):
+                continue
             v = _infer_net_voltage_v(net, board_has_pd=board_has_pd)
-            if v is not None and (max_rail_v is None or v > max_rail_v):
+            if v is None:
+                has_unknown_non_gnd = True
+            elif max_rail_v is None or v > max_rail_v:
                 max_rail_v = v
 
             if _FEEDBACK_NET_RE.search(net):
@@ -146,11 +162,23 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
                     tags.append("ESD_OR_USB_DATA")
                 reasons.append(f"Connected to USB/differential/CC net '{net}'")
 
-        # If a component only touches internal unnamed nets (e.g. BUCK_CB/BUCK_SW) on a non-HV-boost board,
-        # conservatively bound its worst-case rail voltage by the board's maximum supply rail.
-        if (max_rail_v is None or max_rail_v == 0.0) and comp.nets and board_max_rail_v and not board_has_hv_boost:
-            if any(n.upper() not in ("GND", "AGND", "PGND", "DGND") for n in comp.nets):
-                max_rail_v = board_max_rail_v
+            if _THERMISTOR_NET_RE.search(net):
+                if "THERMISTOR_SENSOR" not in tags:
+                    tags.append("THERMISTOR_SENSOR")
+                reasons.append(f"Connected to thermal-sensing net '{net}' (never replace with fixed resistor)")
+
+        # If a component touches an unknown power rail (e.g. VIN / VIN2), NEVER invent a low voltage bound!
+        touches_unknown_power = any(_UNKNOWN_POWER_NET_RE.search(n) for n in comp.nets)
+        if touches_unknown_power:
+            max_rail_v = None
+        elif (
+            (max_rail_v is None or max_rail_v == 0.0)
+            and has_unknown_non_gnd
+            and comp.nets
+            and board_max_rail_v
+            and not board_has_unknown_hv
+        ):
+            max_rail_v = board_max_rail_v
 
         if prefix == "R" and _is_milliohm_value(f"{comp.value} {comp.comment} {comp.mpn}"):
             if "CURRENT_SENSE" not in tags:
@@ -233,6 +261,12 @@ def validate_replacement_candidate(
     """Hard deterministic redline guard validating a proposed replacement part."""
     violations: List[str] = []
     notes: List[str] = []
+
+    # 0. Thermal sensor / special component redline
+    if "THERMISTOR_SENSOR" in sensitivity.risk_tags:
+        violations.append(
+            "Thermistor / thermal-sensing component cannot be replaced with a generic fixed resistor"
+        )
 
     # 1. Stock redline
     if candidate.stock_count is not None and candidate.stock_count <= 0:

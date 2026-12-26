@@ -28,11 +28,23 @@ _NAMED_PKG_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
 )
 
 
-def infer_category(designator: str, description: str = "", footprint: str = "") -> str:
-    """Infer component category: R, C, L, D, LED, Q, U, F, J, SW, OTHER."""
+def infer_category(designator: str, description: str = "", footprint: str = "", mpn: str = "") -> str:
+    """Infer component category: R, C, L, D, LED, Q, U, F, J, SW, THERMISTOR, VARISTOR, OTHER."""
+    blob = f"{mpn} {description} {footprint}".upper()
+    # Special resistive/protective devices that often carry 'R*' designators must NEVER
+    # be misclassified as generic fixed resistors!
+    if any(k in blob for k in ("NTC", "PTC", "THERMISTOR", "热敏", "SDNT", "MF52", "NCP18", "NCP15")):
+        return "THERMISTOR"
+    if any(k in blob for k in ("VARISTOR", "压敏", "MOV")):
+        return "VARISTOR"
+
     prefix = "".join(ch for ch in (designator or "") if ch.isalpha()).upper()
     if prefix in ("LED",):
         return "LED"
+    if prefix in ("RT", "NTC", "PTC", "TH"):
+        return "THERMISTOR"
+    if prefix in ("RV", "MOV"):
+        return "VARISTOR"
     if prefix in ("R", "RN"):
         return "R"
     if prefix in ("C",):
@@ -52,7 +64,6 @@ def infer_category(designator: str, description: str = "", footprint: str = "") 
     if prefix in ("SW", "KEY", "EC", "K"):
         return "SW"
 
-    blob = f"{description} {footprint}".upper()
     if "LED" in blob:
         return "LED"
     if "电阻" in blob or "RES" in blob:

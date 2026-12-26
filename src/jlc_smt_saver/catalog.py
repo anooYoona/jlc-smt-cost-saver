@@ -420,7 +420,7 @@ class PartCatalog:
         include_low_spec_for_audit: bool = True,
     ) -> List[CatalogEntry]:
         """Find candidate Basic/Preferred replacements matching category, package, and value/family."""
-        cat = infer_category(comp.designator, comp.description, comp.footprint)
+        cat = infer_category(comp.designator, comp.description, comp.footprint, comp.mpn)
         pkg_norm = normalize_package(comp.footprint, category=cat)
         val_si = (
             parse_passive_si(cat, comp.value)

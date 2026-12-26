@@ -74,9 +74,15 @@ class OptimizationPlan:
         return [a for a in self.actions if a.tier == tier]
 
 
+def _is_pseudo_lcsc_id(lcsc_id: str) -> bool:
+    """Detect EasyEDA community pseudo-IDs (e.g. C9900059493) that cannot be SMT-assembled."""
+    s = (lcsc_id or "").strip().upper()
+    return s.startswith("C99") and len(s) >= 10 and s[1:].isdigit()
+
+
 def _normalize_comp_footprint_for_validation(comp: ComponentRecord) -> ComponentRecord:
     """Return a shallow clone with normalized package token for exact passive matching."""
-    cat = infer_category(comp.designator, comp.description, comp.footprint)
+    cat = infer_category(comp.designator, comp.description, comp.footprint, comp.mpn)
     norm_fp = normalize_package(comp.footprint, category=cat)
     return ComponentRecord(**{**comp.__dict__, "footprint": norm_fp or comp.footprint})
 
@@ -213,20 +219,25 @@ def build_optimization_plan(
                 )
             continue
 
-        # Case B: Missing LCSC ID -> Red alert (never guess)
-        if not rep.lcsc_id:
+        # Case B: Missing or community pseudo-LCSC ID (C99...) -> Red alert (never silently ignore)
+        if not rep.lcsc_id or _is_pseudo_lcsc_id(rep.lcsc_id):
+            reason = (
+                f"Community pseudo-LCSC ID '{rep.lcsc_id}' is not in JLC SMT catalog; replace with verified LCSC part or hand-solder"
+                if rep.lcsc_id
+                else "Missing LCSC part number; bind verified part or mark DNP"
+            )
             actions.append(
                 OptimizationAction(
                     tier="red",
                     action_type="blocked_alert",
                     bom_key=bom_key,
                     designators=des_list,
-                    original_lcsc="",
+                    original_lcsc=rep.lcsc_id,
                     original_mpn=rep.mpn,
                     original_footprint=rep.footprint,
                     original_class=rep.part_class,
                     original_stock=rep.stock_count,
-                    reasons=["Missing LCSC part number; bind verified part or mark DNP"],
+                    reasons=[reason],
                 )
             )
             continue

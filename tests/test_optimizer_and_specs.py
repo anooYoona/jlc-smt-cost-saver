@@ -246,6 +246,58 @@ class TestFourTierOptimizer(unittest.TestCase):
             any("Not cost-effective" in v for rej in keeps[0].rejected_candidates for v in rej.violations)
         )
 
+    def test_ntc_thermistor_not_replaced_by_fixed_resistor(self) -> None:
+        ntc = ComponentRecord(
+            designator="R2",
+            lcsc_id="C316397",
+            mpn="SDNT1608X103F3380FTF",
+            value="10kΩ",
+            footprint="R0603_1",
+            mount_type="smd",
+            part_class="extended",
+            description="10kΩ ±1% NTC Thermistor 0603",
+            pin_nets={"1": "GND", "2": "NTC1"},
+        )
+        cat = PartCatalog.load_default()
+        plan = build_optimization_plan([ntc], qty=5, catalog=cat)
+        self.assertEqual(len(plan.actions_by_tier("green")), 0)
+        self.assertEqual(len(plan.actions_by_tier("yellow")), 0)
+
+    def test_unknown_vin_35v_cap_blocks_25v_downgrade(self) -> None:
+        cap = ComponentRecord(
+            designator="C4",
+            lcsc_id="C6119901",
+            mpn="CGA0805X5R226M350MT",
+            value="22uF",
+            footprint="C0805",
+            mount_type="smd",
+            part_class="extended",
+            voltage_rating_v=35.0,
+            dielectric="X5R",
+            pin_nets={"1": "GND", "2": "VIN"},
+        )
+        cat = PartCatalog.load_default()
+        plan = build_optimization_plan([cap], qty=5, catalog=cat)
+        self.assertEqual(len(plan.actions_by_tier("green")), 0)
+        self.assertEqual(len(plan.actions_by_tier("yellow")), 0)
+        reds = plan.actions_by_tier("red")
+        self.assertEqual(len(reds), 1)
+        self.assertTrue(any(rej.lcsc_id == "C45783" for rej in reds[0].rejected_candidates))
+
+    def test_pseudo_c99_lcsc_flagged_red(self) -> None:
+        ic = ComponentRecord(
+            designator="U2",
+            lcsc_id="C9900059493",
+            mpn="SW3538",
+            footprint="QFN-28_L4.0-W4.0-P0.40-TL",
+            mount_type="smd",
+            part_class="unknown",
+        )
+        plan = build_optimization_plan([ic], qty=5, catalog=self._sample_catalog())
+        reds = plan.actions_by_tier("red")
+        self.assertEqual(len(reds), 1)
+        self.assertTrue(any("pseudo-LCSC" in r for r in reds[0].reasons))
+
 
 if __name__ == "__main__":
     unittest.main()
