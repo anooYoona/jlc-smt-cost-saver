@@ -14,10 +14,12 @@ from .catalog import JlcpcbSmtClient, LcedaCliDeviceProbe, PartCatalog
 from .context_analyzer import analyze_circuit_context
 from .cost_engine import build_what_if_scenarios, simulate_quantities
 from .eda_extract import extract_project_boards
+from .eda_writeback import apply_plan_to_eprj3
 from .exporter import export_checkout_verification_pack
 from .models import ComponentRecord, CostBreakdown
 from .optimizer import build_optimization_plan
 from .parsers import load_board_components
+from .pcb_flip import analyze_flip_feasibility
 from .rules import DEFAULT_RULES, SmtRuleConfig
 
 
@@ -277,6 +279,97 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_flip_check(args: argparse.Namespace) -> int:
+    comps: List[ComponentRecord] = []
+    label = ""
+    if args.project or args.bom or args.pnp or args.netlist:
+        try:
+            comps, label = _load_components_from_args(args)
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+    if not comps and not args.epcb2:
+        print("Error: provide --epcb2 or --project/--pnp", file=sys.stderr)
+        return 2
+
+    label = label or (Path(args.epcb2).stem if args.epcb2 else "PCB")
+    report = analyze_flip_feasibility(
+        components=comps or None,
+        epcb2_path=args.epcb2,
+        clearance_mm=args.clearance,
+    )
+    if args.json:
+        print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+        return 0
+    print(f"=== 背面贴片翻面可行性评估 · {label} (source={report.source}) ===")
+    print(f"Top 器件: {report.top_smd_count} | Bottom 器件: {report.bottom_smd_count} | 需翻面: {report.needs_flip} | 全部可翻: {report.all_flippable}")
+    print(f"结论: {report.summary}")
+    for p in report.proposals:
+        if p.flippable:
+            print(
+                f"  - [可翻] {p.designator:8s} ({p.footprint[:18]:18s}) "
+                f"现({p.current_x_mm:.1f},{p.current_y_mm:.1f})mm -> 建议正面({p.suggested_top_x_mm:.1f},{p.suggested_top_y_mm:.1f})mm "
+                f"(平移 {p.shift_distance_mm:.1f}mm)"
+            )
+        else:
+            print(f"  - [受限] {p.designator:8s} ({p.footprint[:18]:18s}) -> {p.note}")
+    return 0
+
+
+def _cmd_apply(args: argparse.Namespace) -> int:
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    if not args.project:
+        print("Error: --project <.eprj3> is required for apply writeback", file=sys.stderr)
+        return 2
+
+    rules = _load_rules(args.rules)
+    catalog = PartCatalog.load_default(args.snapshot)
+    live_client = (
+        JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
+        if args.online
+        else None
+    )
+    tiers = {t.strip().lower() for t in args.tiers.split(",") if t.strip()}
+    plan = build_optimization_plan(
+        comps,
+        qty=args.qty,
+        rules=rules,
+        catalog=catalog,
+        live_client=live_client,
+        allow_plugin_dnp="blue" in tiers,
+    )
+    res = apply_plan_to_eprj3(
+        source_project_path=args.project,
+        plan=plan,
+        tiers=tiers,
+        output_project_dir=args.out_project,
+        artifacts_dir=args.artifacts_dir,
+    )
+    if args.json:
+        print(json.dumps(asdict(res), ensure_ascii=False, indent=2))
+        return 0 if res.passed else 1
+    print(f"=== `.eprj3` 三端写回与闭环复验 · {label} ===")
+    print(f"验收状态      : {'PASSED ✅' if res.passed else 'FAILED ❌'}")
+    print(f"目标工程      : {res.target_project_path}")
+    print(f"修改器件数    : 原理图 {res.applied_sch_count} 颗 | PCB 同步 {res.applied_pcb_count} 颗")
+    print(
+        f"门禁结果      : format_validate={res.format_validate_passed} | "
+        f"网表等价={res.reopen_netlist_equivalent} | "
+        f"重开 ERC={res.reopen_erc_errors} | "
+        f"DRC={res.before_pcb_drc_total_count}->{res.reopen_drc_total_count} (新增回归={res.new_drc_regressions})"
+    )
+    print(f"ECO 变更报告  : {res.eco_report_path}")
+    if res.after_bom_path:
+        print(f"新导出 BOM    : {res.after_bom_path}")
+    if res.after_pnp_path:
+        print(f"新导出 PnP    : {res.after_pnp_path}")
+    return 0 if res.passed else 1
+
+
 def _cmd_rules_info(args: argparse.Namespace) -> int:
     rules = _load_rules(args.rules)
     print(json.dumps(rules.to_dict(), ensure_ascii=False, indent=2))
@@ -325,6 +418,33 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--qtys", default="5,20,50,100", help="Comma-separated board quantities")
             p.add_argument("--exclude-plugins", action="store_true", help="Exclude through-hole/plugin parts (hand-solder DNP)")
             p.set_defaults(func=_cmd_simulate)
+
+    p_flip = sub.add_parser("flip-check")
+    p_flip.add_argument("--epcb2", help="Direct path to .epcb2 file for exact Courtyard flip search")
+    p_flip.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3)")
+    p_flip.add_argument("--board-index", type=int, default=0)
+    p_flip.add_argument("--bom", help="Optional BOM CSV/TSV")
+    p_flip.add_argument("--pnp", help="Optional PnP CSV/TSV")
+    p_flip.add_argument("--netlist", help="Optional netlist.json")
+    p_flip.add_argument("--clearance", type=float, default=0.6, help="Min top-side clearance in mm (default: 0.6)")
+    p_flip.add_argument("--json", action="store_true")
+    p_flip.set_defaults(func=_cmd_flip_check)
+
+    p_apply = sub.add_parser("apply")
+    p_apply.add_argument("--project", required=True, help="Path to .eprj3 project folder or file")
+    p_apply.add_argument("--board-index", type=int, default=0)
+    p_apply.add_argument("--bom", help="Optional BOM override")
+    p_apply.add_argument("--pnp", help="Optional PnP override")
+    p_apply.add_argument("--netlist", help="Optional netlist override")
+    p_apply.add_argument("--rules", help="Optional custom JSON rule calibration file")
+    p_apply.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
+    p_apply.add_argument("--online", action="store_true")
+    p_apply.add_argument("--qty", type=int, default=5)
+    p_apply.add_argument("--tiers", default="green,yellow,blue", help="Tiers to write back (default: green,yellow,blue)")
+    p_apply.add_argument("--out-project", help="Clone .eprj3 to this directory before applying (preserves original)")
+    p_apply.add_argument("--artifacts-dir", help="Directory for ECO report, BOM_after.csv, and PnP_after.csv")
+    p_apply.add_argument("--json", action="store_true")
+    p_apply.set_defaults(func=_cmd_apply)
 
     p_rules = sub.add_parser("rules-info")
     p_rules.add_argument("--rules", help="Optional custom JSON rule calibration file")

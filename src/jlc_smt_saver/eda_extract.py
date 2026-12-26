@@ -103,13 +103,19 @@ def extract_project_boards(
         if not project_path:
             raise ValueError("Provide either project_path or session_id")
         p = Path(project_path).resolve()
-        # Reuse existing open user session if matching title to avoid SQLite lock conflict
-        for sess in list_open_sessions(exe):
-            title = str(sess.get("title") or "")
-            if p.stem and p.stem in title and sess.get("status") == "alive":
-                sid = str(sess["sessionId"])
-                opened_by_us = False
-                break
+        if p.is_dir():
+            hits = sorted(p.glob("*.eprj3"))
+            if not hits:
+                raise FileNotFoundError(f"No .eprj3 file found inside directory: {p}")
+            p = hits[0]
+        # Reuse existing open user session ONLY when an .eprj2 file matches an open GUI window
+        if p.suffix.lower() == ".eprj2":
+            for sess in list_open_sessions(exe):
+                title = str(sess.get("title") or "")
+                if p.stem and p.stem in title and sess.get("status") == "alive":
+                    sid = str(sess["sessionId"])
+                    opened_by_us = False
+                    break
         if not sid:
             open_res = _run_lceda(
                 exe, ["open", "--path", str(p), "--headless", "true"], timeout_s=45
@@ -164,13 +170,15 @@ def extract_project_boards(
             pnp_path = bdir / "PnP.csv"
             pnp_path.write_bytes(base64.b64decode(b["pnpB64"]))
 
-        net_text = b.get("pcbNetlistJson") or ""
+        # Prefer schematic netlist (carries full pinInfoMap pin names like G/D/S, A/K and props);
+        # fall back to PCB netlist only when schematic netlist is absent.
+        net_text = ""
+        if idx < len(netlists) and netlists[idx].get("netlistJson"):
+            net_text = netlists[idx]["netlistJson"]
+        elif len(netlists) == 1 and netlists[0].get("netlistJson"):
+            net_text = netlists[0]["netlistJson"]
         if not net_text:
-            # Match by index or single schematic fallback
-            if idx < len(netlists) and netlists[idx].get("netlistJson"):
-                net_text = netlists[idx]["netlistJson"]
-            elif len(netlists) == 1 and netlists[0].get("netlistJson"):
-                net_text = netlists[0]["netlistJson"]
+            net_text = b.get("pcbNetlistJson") or ""
 
         net_path: Optional[Path] = None
         if net_text:
