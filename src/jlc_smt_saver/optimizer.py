@@ -14,7 +14,13 @@ from .cost_engine import (
 )
 from .models import ComponentRecord, CostBreakdown, NetSensitivity
 from .rules import DEFAULT_RULES, SmtRuleConfig
-from .specs import infer_category, normalize_package
+from .specs import (
+    infer_category,
+    normalize_package,
+    parse_passive_si,
+    parse_resistor_mpn_ohms,
+    values_match,
+)
 
 
 @dataclass
@@ -135,7 +141,7 @@ def _apply_actions_to_components(
         if act.action_type == "hand_solder_dnp":
             dnp_des.add(comp.designator)
             updated.append(comp)
-        elif act.action_type == "replace_basic" and act.target_lcsc:
+        elif act.action_type in ("replace_basic", "bind_basic") and act.target_lcsc:
             entry = catalog.get(act.target_lcsc)
             updated.append(
                 ComponentRecord(
@@ -246,13 +252,8 @@ def build_optimization_plan(
                 )
             continue
 
-        # Case B: Missing or community pseudo-LCSC ID (C99...) -> Red alert (never silently ignore)
-        if not rep.lcsc_id or _is_pseudo_lcsc_id(rep.lcsc_id):
-            reason = (
-                f"Community pseudo-LCSC ID '{rep.lcsc_id}' is not in JLC SMT catalog; replace with verified LCSC part or hand-solder"
-                if rep.lcsc_id
-                else "Missing LCSC part number; bind verified part or mark DNP"
-            )
+        # Case B: Community pseudo-LCSC ID (C99...) -> Red alert (never silently ignore)
+        if _is_pseudo_lcsc_id(rep.lcsc_id):
             actions.append(
                 OptimizationAction(
                     tier="red",
@@ -264,9 +265,129 @@ def build_optimization_plan(
                     original_footprint=rep.footprint,
                     original_class=rep.part_class,
                     original_stock=rep.stock_count,
-                    reasons=[reason],
+                    reasons=[
+                        f"Community pseudo-LCSC ID '{rep.lcsc_id}' is not in JLC SMT catalog; replace with verified LCSC part or hand-solder"
+                    ],
                 )
             )
+            continue
+
+        # Case B2: Missing LCSC ID -> Auto-select verified Basic Part if specs are clear & conflict-free!
+        if not rep.lcsc_id:
+            cat = infer_category(rep.designator, rep.description, rep.footprint, rep.mpn)
+            pkg_norm = normalize_package(rep.footprint, category=cat)
+            # Check Value vs MPN copy-paste conflict (e.g. Value='10K' with leftover MPN='0603WAF470JT5E' [47Ω])
+            conflict_msg: Optional[str] = None
+            if cat == "R" and rep.value and rep.mpn:
+                val_ohm = parse_passive_si("R", rep.value)
+                mpn_ohm = parse_resistor_mpn_ohms(rep.mpn)
+                if val_ohm is not None and mpn_ohm is not None and not values_match(val_ohm, mpn_ohm):
+                    conflict_msg = (
+                        f"参数冲突拦截：Value='{rep.value}' ({val_ohm:g}Ω) 与残留 MPN='{rep.mpn}' ({mpn_ohm:g}Ω) 矛盾！"
+                        "请 AI/工程师先结合电路确认真实阻值再自动绑定"
+                    )
+
+            raw_bind_cands = cat_db.find_candidates_for_component(rep) if not conflict_msg else []
+            chosen_bind: Optional[Tuple[CatalogEntry, List[str]]] = None
+            bind_rejected: List[RejectedCandidate] = []
+
+            for entry in raw_bind_cands:
+                cand = entry.to_candidate(fallback_footprint=rep.footprint)
+                all_ok = True
+                notes_acc: List[str] = []
+                viols_acc: List[str] = []
+                for inst in group:
+                    inst_norm = _normalize_comp_footprint_for_validation(inst)
+                    sens = sensitivities[inst.designator]
+                    res = validate_replacement_candidate(inst_norm, sens, cand)
+                    if not res.allowed:
+                        all_ok = False
+                        for v in res.violations:
+                            msg = f"{inst.designator}: {v}"
+                            if msg not in viols_acc:
+                                viols_acc.append(msg)
+                    else:
+                        for n in res.notes:
+                            if n not in notes_acc:
+                                notes_acc.append(n)
+                if all_ok:
+                    chosen_bind = (entry, notes_acc)
+                    break
+                bind_rejected.append(
+                    RejectedCandidate(lcsc_id=entry.lcsc_id, mpn=entry.mpn, violations=viols_acc)
+                )
+
+            if chosen_bind is not None and cat in ("R", "C", "L"):
+                entry, _notes = chosen_bind
+                est_price = round((entry.unit_price_cny or 0.0) * len(group) * qty, 2)
+                actions.append(
+                    OptimizationAction(
+                        tier="yellow",
+                        action_type="bind_basic",
+                        bom_key=bom_key,
+                        designators=des_list,
+                        original_lcsc="",
+                        original_mpn=rep.mpn or rep.value or rep.comment,
+                        original_footprint=rep.footprint,
+                        original_class="unknown",
+                        original_stock=None,
+                        target_lcsc=entry.lcsc_id,
+                        target_mpn=entry.mpn,
+                        target_class=entry.part_class,
+                        target_stock=entry.stock_count,
+                        estimated_feeder_saving_cny=econ_ext_fee,
+                        estimated_price_delta_cny=est_price,
+                        estimated_net_saving_cny=round(econ_ext_fee - est_price, 2),
+                        reasons=[
+                            f"缺失 C 编号自动选型：按 {pkg_norm} {rep.value or rep.comment} 匹配高库存基础库 {entry.lcsc_id}（现货 {entry.stock_count}），确认后可免扩展换料费并直接打通 SMT 下单"
+                        ],
+                        rejected_candidates=bind_rejected,
+                    )
+                )
+            else:
+                reasons_missing: List[str] = []
+                if conflict_msg:
+                    reasons_missing.append(conflict_msg)
+                    # Also show suggested Basic Parts for the Value side so user/AI can one-click resolve
+                    val_cands = cat_db.find_candidates_for_component(
+                        ComponentRecord(**{**rep.__dict__, "mpn": ""})
+                    )
+                    if val_cands:
+                        top_c = val_cands[0]
+                        reasons_missing.append(
+                            f"若确认按 Value='{rep.value}' 选型，推荐基础库 {top_c.lcsc_id} ({top_c.mpn}，现货 {top_c.stock_count})"
+                        )
+                elif cat == "LED":
+                    led_cands = [
+                        e for e in cat_db.entries.values()
+                        if e.category == "LED" and e.part_class == "basic" and e.package_norm == pkg_norm
+                    ]
+                    if led_cands:
+                        opts = ", ".join(f"{e.lcsc_id}({e.mpn})" for e in led_cands[:3])
+                        reasons_missing.append(
+                            f"缺失 C 编号且未标明发光颜色；可选 {pkg_norm} 基础库候选：{opts}（请 AI/用户确认颜色与极性后绑定）"
+                        )
+                    else:
+                        reasons_missing.append("Missing LCSC part number and LED color; bind verified part or mark DNP")
+                else:
+                    reasons_missing.append(
+                        f"Missing LCSC part number ({pkg_norm} {rep.value or rep.mpn}); bind verified part or mark DNP"
+                    )
+                actions.append(
+                    OptimizationAction(
+                        tier="red",
+                        action_type="blocked_alert",
+                        bom_key=bom_key,
+                        designators=des_list,
+                        original_lcsc="",
+                        original_mpn=rep.mpn or rep.value or rep.comment,
+                        original_footprint=rep.footprint,
+                        original_class=rep.part_class,
+                        original_stock=None,
+                        reasons=reasons_missing,
+                        rejected_candidates=bind_rejected,
+                    )
+                )
             continue
 
         # Case C: Already Basic/Preferred and in stock -> Keep Basic!

@@ -59,12 +59,17 @@ class TestM2FlipAndNetlistGuard(unittest.TestCase):
         ]
         report = analyze_flip_feasibility(components=comps, clearance_mm=0.6)
         self.assertTrue(report.needs_flip)
-        self.assertFalse(report.high_confidence_recommend)
+        self.assertTrue(report.all_space_available)
+        self.assertEqual(report.ai_review_required_count, 1)
         by_des = {p.designator: p for p in report.proposals}
-        self.assertTrue(by_des["R_BOT1"].flippable)
-        self.assertEqual(by_des["R_BOT1"].flip_confidence, "high")
-        self.assertFalse(by_des["LED_BOT1"].flippable)
-        self.assertEqual(by_des["LED_BOT1"].flip_confidence, "low_keep_design")
+        # Ordinary bottom resistor near open top space -> auto_clear
+        self.assertTrue(by_des["R_BOT1"].space_available)
+        self.assertEqual(by_des["R_BOT1"].review_status, "auto_clear")
+        # Bottom LED -> NOT hard-blocked; geometric top spot is computed AND flagged for AI context review!
+        self.assertTrue(by_des["LED_BOT1"].space_available)
+        self.assertIsNotNone(by_des["LED_BOT1"].suggested_top_x_mm)
+        self.assertEqual(by_des["LED_BOT1"].review_status, "needs_ai_context_review")
+        self.assertTrue(any("LED" in clue for clue in by_des["LED_BOT1"].context_clues))
 
     def test_three_side_assembly_matrix_without_layout_edits(self) -> None:
         comps = [

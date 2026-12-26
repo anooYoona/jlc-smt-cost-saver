@@ -197,6 +197,24 @@ def parse_inductance_henrys(text: str) -> Optional[float]:
     return None
 
 
+def parse_resistor_mpn_ohms(mpn: str) -> Optional[float]:
+    """Extract resistance in ohms from common thick-film resistor MPNs (e.g. 0603WAF470JT5E -> 47Ω, 0603WAF1002T5E -> 10kΩ)."""
+    if not mpn:
+        return None
+    s = mpn.strip().upper()
+    # UNI-ROYAL / Yageo / FH 3-digit + multiplier or 4-digit EIA codes:
+    # e.g. 0603WAF1002T5E -> 100 * 10^2 = 10k; 0603WAF470JT5E -> 47 * 10^0 = 47Ω; 0603WAF4701T5E -> 4.7k
+    m4 = re.search(r"(?:0201|0402|0603|0805|1206|2512)[A-Z]{1,4}(\d{3})([0-6])(?:T|F|J|K|$)", s)
+    if m4:
+        digits, mult = int(m4.group(1)), int(m4.group(2))
+        return float(digits * (10 ** mult))
+    m3 = re.search(r"(?:0201|0402|0603|0805|1206|2512)[A-Z]{1,4}(\d{2})([0-6])(?:J|K|T|$)", s)
+    if m3:
+        digits, mult = int(m3.group(1)), int(m3.group(2))
+        return float(digits * (10 ** mult))
+    return parse_resistance_ohms(s)
+
+
 def parse_passive_si(category: str, text: str) -> Optional[float]:
     if category == "R":
         return parse_resistance_ohms(text)

@@ -298,6 +298,42 @@ class TestFourTierOptimizer(unittest.TestCase):
         self.assertEqual(len(reds), 1)
         self.assertTrue(any("pseudo-LCSC" in r for r in reds[0].reasons))
 
+    def test_missing_lcsc_auto_binds_basic_part_and_catches_value_mpn_conflict(self) -> None:
+        cat = PartCatalog.load_default()
+        # 1. Clean missing-LCSC 100nF C0603 -> auto-binds to Basic C14663 under Yellow!
+        c_missing = ComponentRecord(
+            designator="C1",
+            lcsc_id="",
+            mpn="100nF",
+            value="100nF",
+            footprint="C0603",
+            mount_type="smd",
+            part_class="unknown",
+            pin_nets={"1": "+3V3", "2": "GND"},
+        )
+        # 2. Copy-paste bug: Value='10K' with leftover MPN='0603WAF470JT5E' (47Ω) -> RED conflict alert!
+        r_conflict = ComponentRecord(
+            designator="R2",
+            lcsc_id="",
+            mpn="0603WAF470JT5E",
+            value="10K",
+            footprint="R0603",
+            mount_type="smd",
+            part_class="unknown",
+            pin_nets={"1": "GATE", "2": "GND"},
+        )
+        plan = build_optimization_plan([c_missing, r_conflict], qty=5, catalog=cat)
+        yellows = plan.actions_by_tier("yellow")
+        self.assertEqual(len(yellows), 1)
+        self.assertEqual(yellows[0].action_type, "bind_basic")
+        self.assertEqual(yellows[0].target_lcsc, "C14663")
+
+        reds = plan.actions_by_tier("red")
+        self.assertEqual(len(reds), 1)
+        self.assertEqual(reds[0].designators, ["R2"])
+        self.assertTrue(any("参数冲突拦截" in r for r in reds[0].reasons))
+        self.assertTrue(any("C25804" in r for r in reds[0].reasons))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -557,15 +557,63 @@
         continue;
       }
 
-      if (!rep.lcsc || isPseudo) {
+      if (isPseudo) {
         actions.push({
           id: 'act_' + (++idx),
           tier: 'red', actionType: 'blocked_alert', selected: false,
           bomKey, designators: desList, footprint: rep.footprint,
-          origLcsc: rep.lcsc || 'NO_LCSC', origMpn: rep.mpn || rep.comment || '',
+          origLcsc: rep.lcsc, origMpn: rep.mpn || rep.comment || '',
           targetLcsc: '', targetMpn: '', targetStock: null, netSave: 0,
-          reasons: [isPseudo ? ('社区伪编号 ' + rep.lcsc + ' 无法 SMT 贴片，请人工核换实库料号') : '缺失立创 C 编号，请绑定实库基础库料号或标 DNP']
+          reasons: ['社区伪编号 ' + rep.lcsc + ' 无法 SMT 贴片，请人工核换实库料号']
         });
+        continue;
+      }
+
+      if (!rep.lcsc) {
+        // Missing LCSC -> Auto-select verified Basic Part if clear & conflict-free!
+        const mCat = inferCategory(rep.designator, rep.description, rep.footprint, rep.mpn);
+        const mPkg = normalizePkg(rep.footprint, mCat);
+        const mVal = parseValueSi(mCat, rep.value || rep.comment || rep.description);
+        let conflict = '';
+        if (mCat === 'R' && rep.value && rep.mpn) {
+          const m4 = String(rep.mpn).toUpperCase().match(/(?:0402|0603|0805|1206)[A-Z]{1,4}(\d{3})([0-6])(?:T|F|J|K|$)/);
+          const m3 = String(rep.mpn).toUpperCase().match(/(?:0402|0603|0805|1206)[A-Z]{1,4}(\d{2})([0-6])(?:J|K|T|$)/);
+          const mpnVal = m4 ? parseInt(m4[1], 10) * Math.pow(10, parseInt(m4[2], 10))
+            : (m3 ? parseInt(m3[1], 10) * Math.pow(10, parseInt(m3[2], 10)) : null);
+          if (mVal !== null && mpnVal !== null && Math.abs(mVal - mpnVal) > Math.max(1e-6, mVal * 1e-3)) {
+            conflict = '参数冲突：Value="' + rep.value + '" 与残留 MPN="' + rep.mpn + '" (' + mpnVal + 'Ω) 矛盾，请先确认真实阻值';
+          }
+        }
+        const bindHit = (!conflict && (mCat === 'R' || mCat === 'C') && mVal !== null)
+          ? CATALOG.find(e =>
+              (e.part_class === 'basic' || e.part_class === 'preferred') &&
+              e.category === mCat && e.package_norm === mPkg &&
+              typeof e.value_si === 'number' &&
+              Math.abs(mVal - e.value_si) <= Math.max(1e-15, Math.abs(mVal) * 1e-3) &&
+              (typeof e.stock_count !== 'number' || e.stock_count > 0)
+            )
+          : null;
+        if (bindHit) {
+          const estP = typeof bindHit.unit_price_cny === 'number' ? bindHit.unit_price_cny * grp.length * qty : 0;
+          actions.push({
+            id: 'act_' + (++idx),
+            tier: 'yellow', actionType: 'bind_basic', selected: false,
+            bomKey, designators: desList, footprint: rep.footprint,
+            origLcsc: '缺失C编', origMpn: rep.value || rep.mpn || rep.comment || '',
+            targetLcsc: bindHit.lcsc_id, targetMpn: bindHit.mpn, targetStock: bindHit.stock_count,
+            targetPriceCny: bindHit.unit_price_cny, netSave: +(20 - estP).toFixed(2),
+            reasons: ['缺失 C 编号自动选型：按 ' + mPkg + ' ' + (rep.value || rep.comment) + ' 推荐高库存基础库 ' + bindHit.lcsc_id + '（现货 ' + bindHit.stock_count + '）']
+          });
+        } else {
+          actions.push({
+            id: 'act_' + (++idx),
+            tier: 'red', actionType: 'blocked_alert', selected: false,
+            bomKey, designators: desList, footprint: rep.footprint,
+            origLcsc: 'NO_LCSC', origMpn: rep.mpn || rep.value || rep.comment || '',
+            targetLcsc: '', targetMpn: '', targetStock: null, netSave: 0,
+            reasons: [conflict || '缺失立创 C 编号或关键规格（如 LED 颜色），请确认后绑定基础库料号']
+          });
+        }
         continue;
       }
 
@@ -695,7 +743,7 @@
       const a = byKey.get(key);
       if (!a) return Object.assign({}, c);
       if (a.actionType === 'hand_solder_dnp') return Object.assign({}, c, { _dnp: true });
-      if (a.actionType === 'replace_basic') {
+      if (a.actionType === 'replace_basic' || a.actionType === 'bind_basic') {
         return Object.assign({}, c, {
           lcsc: a.targetLcsc, mpn: a.targetMpn || c.mpn, partClass: 'basic',
           stock: a.targetStock, unitPriceCny: typeof a.targetPriceCny === 'number' ? a.targetPriceCny : c.unitPriceCny
@@ -772,7 +820,7 @@
       const labelMap = { green: '绿灯安全', yellow: '黄灯确认', blue: '蓝灯手焊', red: '红灯拦截' };
       tbody.innerHTML = shown.map(a => {
         const desText = a.designators.slice(0, 6).join(', ') + (a.designators.length > 6 ? '…(' + a.designators.length + ')' : '');
-        const detail = a.actionType === 'replace_basic'
+        const detail = (a.actionType === 'replace_basic' || a.actionType === 'bind_basic')
           ? '<span class="mono">' + a.origLcsc + '</span> (' + escapeHtml(a.origMpn) + ') → <strong class="mono" style="color:var(--green);">' + a.targetLcsc + '</strong> (' + escapeHtml(a.targetMpn) + ')'
           : a.actionType === 'hand_solder_dnp'
             ? '<span class="mono">' + a.origLcsc + '</span> → <strong style="color:var(--blue);">移出 SMT 改手焊 (DNP)</strong>'
@@ -908,7 +956,7 @@
         if (a.actionType === 'hand_solder_dnp') {
           await eda.sch_PrimitiveComponent.modify(pid, { addIntoBom: false });
           schDone++;
-        } else if (a.actionType === 'replace_basic' && a.targetLcsc) {
+        } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
           const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
           if (a.targetMpn) patch.manufacturerId = a.targetMpn;
           await eda.sch_PrimitiveComponent.modify(pid, patch);
@@ -930,7 +978,7 @@
         if (a.actionType === 'hand_solder_dnp') {
           await eda.pcb_PrimitiveComponent.modify(pid, { addIntoBom: false });
           pcbDone++;
-        } else if (a.actionType === 'replace_basic' && a.targetLcsc) {
+        } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
           const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
           if (a.targetMpn) patch.manufacturerId = a.targetMpn;
           await eda.pcb_PrimitiveComponent.modify(pid, patch);

@@ -185,9 +185,10 @@ def export_checkout_verification_pack(
     ])
     for a in applied_actions:
         des = ",".join(a.designators)
-        if a.action_type == "replace_basic":
+        if a.action_type in ("replace_basic", "bind_basic"):
+            verb = "自动选型补绑" if a.action_type == "bind_basic" else "基础库替换"
             lines.append(
-                f"- **[{a.tier.upper()}]** `{des}`：`{a.original_lcsc}` ({a.original_mpn}) → **`{a.target_lcsc}`** ({a.target_mpn}，库存 {a.target_stock}) — 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
+                f"- **[{a.tier.upper()}·{verb}]** `{des}`：`{a.original_lcsc or '缺失C编'}` ({a.original_mpn}) → **`{a.target_lcsc}`** ({a.target_mpn}，库存 {a.target_stock}) — 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
             )
         elif a.action_type == "hand_solder_dnp":
             lines.append(

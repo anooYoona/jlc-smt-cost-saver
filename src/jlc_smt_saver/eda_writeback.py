@@ -101,7 +101,7 @@ def diff_netlists(
                 prop_mismatches.append(f"{des}: missing from after netlist")
                 continue
             props = after_comp["props"]
-            if act.action_type == "replace_basic" and act.target_lcsc:
+            if act.action_type in ("replace_basic", "bind_basic") and act.target_lcsc:
                 got_lcsc = str(props.get("Supplier Part") or "").strip().upper()
                 if got_lcsc == act.target_lcsc.upper():
                     verified_repl.append(
@@ -211,7 +211,7 @@ def apply_plan_to_eprj3(
     approved_actions = [
         a
         for a in plan.actions
-        if a.tier in tiers and a.action_type in ("replace_basic", "hand_solder_dnp")
+        if a.tier in tiers and a.action_type in ("replace_basic", "bind_basic", "hand_solder_dnp")
     ]
     action_payload = [
         {

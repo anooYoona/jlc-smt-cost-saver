@@ -90,7 +90,7 @@ if (!verifyOnly && actions.length > 0) {
             addIntoBom: refreshed ? refreshed.getState_AddIntoBom() : null,
           });
           pageChanged = true;
-        } else if (act.action_type === 'replace_basic' && act.target_lcsc) {
+        } else if ((act.action_type === 'replace_basic' || act.action_type === 'bind_basic') && act.target_lcsc) {
           // Use typed first-class fields so LCEDA-Pro updates existing ATTR atoms
           // without emitting incomplete custom ATTR records in .esch2.
           const patch = {
@@ -176,7 +176,7 @@ if (pcbs.length > 0) {
             addIntoBom: refreshed ? refreshed.getState_AddIntoBom() : null,
           });
           pcbChanged = true;
-        } else if (act.action_type === 'replace_basic' && act.target_lcsc) {
+        } else if ((act.action_type === 'replace_basic' || act.action_type === 'bind_basic') && act.target_lcsc) {
           const patch = {
             supplier: 'LCSC',
             supplierId: String(act.target_lcsc),

@@ -105,7 +105,7 @@ class Rect2D:
 
 @dataclass
 class FlipCandidateProposal:
-    """Placement feasibility result for optionally moving one bottom SMD part to top side."""
+    """Geometric space feasibility + semantic context clues for AI-assisted flip review."""
 
     designator: str
     footprint: str
@@ -113,25 +113,31 @@ class FlipCandidateProposal:
     current_y_mm: float
     width_mm: float
     height_mm: float
-    flippable: bool
-    flip_confidence: str = "low_keep_design"  # "high" | "low_keep_design"
+    space_available: bool
+    review_status: str = "needs_ai_context_review"  # "auto_clear" | "needs_ai_context_review" | "space_blocked"
     suggested_top_x_mm: Optional[float] = None
     suggested_top_y_mm: Optional[float] = None
     shift_distance_mm: Optional[float] = None
+    context_clues: List[str] = field(default_factory=list)
     note: str = ""
+
+    @property
+    def flippable(self) -> bool:
+        """True whenever a collision-free Top-side landing spot exists."""
+        return self.space_available
 
 
 @dataclass
 class FlipFeasibilityReport:
-    """Optional design-change proposal report (strictly gated by physical/EMC confidence)."""
+    """Board-level geometric space & AI-review report for minority bottom-side SMD parts."""
 
     source: str  # "epcb2" | "pnp"
     board_bounds_mm: Optional[Rect2D]
     top_smd_count: int
     bottom_smd_count: int
     needs_flip: bool
-    all_flippable: bool
-    high_confidence_recommend: bool
+    all_space_available: bool
+    ai_review_required_count: int
     estimated_economic_unlock_cny: float
     proposals: List[FlipCandidateProposal] = field(default_factory=list)
     summary: str = ""
@@ -410,21 +416,21 @@ def analyze_flip_feasibility(
             top_smd_count=top_count,
             bottom_smd_count=bot_count,
             needs_flip=False,
-            all_flippable=True,
-            high_confidence_recommend=False,
+            all_space_available=True,
+            ai_review_required_count=0,
             estimated_economic_unlock_cny=0.0,
             proposals=[],
-            summary="Single-sided SMD layout already satisfies Economic SMT single-side constraint.",
+            summary="单面贴片布局已满足经济型单面要求，无需评估翻面。",
         )
 
     assert board_bounds is not None
     comp_by_des = {c.designator: c for c in (components or [])}
     sensitivities = analyze_circuit_context(components or []) if components else {}
 
-    # Physical orientation / HMI / RF / EMC exclusion: NEVER casually suggest moving LEDs,
-    # switches, connectors, sensors, antennas, crystals, or high-voltage/RF/feedback parts.
-    _NO_FLIP_CATEGORIES = {"LED", "SW", "J", "U", "Q", "L", "THERMISTOR", "VARISTOR"}
-    _NO_FLIP_RISK_TAGS = {
+    # Semantic context clues handed to the AI Agent so it reasons about board purpose & front/back roles
+    # instead of hard-blocking every LED/sensor/active component blindly.
+    _CONTEXT_SENSITIVE_CATEGORIES = {"LED", "SW", "J", "U", "Q", "L", "THERMISTOR", "VARISTOR"}
+    _CONTEXT_RISK_TAGS = {
         "HIGH_VOLTAGE_RAIL",
         "FEEDBACK_DIVIDER",
         "CURRENT_SENSE",
@@ -433,7 +439,6 @@ def analyze_flip_feasibility(
         "THERMISTOR_SENSOR",
     }
 
-    # Reserve landed top spots sequentially so proposed flipped components don't collide with each other!
     dynamic_occupied = list(top_obstacles)
     proposals: List[FlipCandidateProposal] = []
     bottom_targets.sort(key=lambda t: -(t[2].width * t[2].height))
@@ -447,29 +452,17 @@ def analyze_flip_feasibility(
             comp_obj.mpn if comp_obj else "",
         )
         sens = sensitivities.get(des)
-        blocked_tags = [t for t in (sens.risk_tags if sens else []) if t in _NO_FLIP_RISK_TAGS]
+        risk_tags = [t for t in (sens.risk_tags if sens else []) if t in _CONTEXT_RISK_TAGS]
 
-        if cat in _NO_FLIP_CATEGORIES or blocked_tags:
-            why = (
-                f"物理朝向/结构器件 ({cat})"
-                if cat in _NO_FLIP_CATEGORIES
-                else f"敏感/EMC/高压网络 ({','.join(blocked_tags)})"
-            )
-            proposals.append(
-                FlipCandidateProposal(
-                    designator=des,
-                    footprint=fp,
-                    current_x_mm=round(rect.cx, 2),
-                    current_y_mm=round(rect.cy, 2),
-                    width_mm=round(rect.width, 2),
-                    height_mm=round(rect.height, 2),
-                    flippable=False,
-                    flip_confidence="low_keep_design",
-                    note=f"尊重原布局不建议翻面（{why}）；建议直接在嘉立创选「只贴顶层」+ 人工手焊该背面器件",
-                )
-            )
-            continue
+        clues: List[str] = []
+        if cat in _CONTEXT_SENSITIVE_CATEGORIES:
+            clues.append(f"类别={cat}（需 AI 结合整板用途判断其是否承担底面朝向/结构/指示功能）")
+        if risk_tags:
+            clues.append(f"敏感网络={','.join(risk_tags)}（需 AI 评估翻面是否影响回路/EMC）")
+        if comp_obj and comp_obj.nets:
+            clues.append(f"连接网络={','.join(comp_obj.nets[:4])}")
 
+        # Always compute true 2D geometric top-side space feasibility first!
         hit = _find_nearest_free_top_spot(
             target_cx=rect.cx,
             target_cy=rect.cy,
@@ -479,33 +472,7 @@ def analyze_flip_feasibility(
             occupied=dynamic_occupied,
             clearance_mm=clearance_mm,
         )
-        if hit is not None:
-            sx, sy, dist = hit
-            w = max(rect.width, 1.4)
-            h = max(rect.height, 1.0)
-            dynamic_occupied.append(Rect2D(sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2))
-            is_high_conf = dist <= 3.0 and bot_count <= 4
-            proposals.append(
-                FlipCandidateProposal(
-                    designator=des,
-                    footprint=fp,
-                    current_x_mm=round(rect.cx, 2),
-                    current_y_mm=round(rect.cy, 2),
-                    width_mm=round(w, 2),
-                    height_mm=round(h, 2),
-                    flippable=True,
-                    flip_confidence="high" if is_high_conf else "low_keep_design",
-                    suggested_top_x_mm=sx,
-                    suggested_top_y_mm=sy,
-                    shift_distance_mm=dist,
-                    note=(
-                        f"可选高置信度提议：普通非敏感阻容，正面近邻 ({sx:.1f},{sy:.1f})mm 有空位（平移 {dist:.1f}mm）"
-                        if is_high_conf
-                        else f"仅作参考：正面 ({sx:.1f},{sy:.1f})mm 有空位，但平移距离 {dist:.1f}mm 或背面件数偏多，优先保持原布局选「只贴顶层」"
-                    ),
-                )
-            )
-        else:
+        if hit is None:
             proposals.append(
                 FlipCandidateProposal(
                     designator=des,
@@ -514,34 +481,74 @@ def analyze_flip_feasibility(
                     current_y_mm=round(rect.cy, 2),
                     width_mm=round(rect.width, 2),
                     height_mm=round(rect.height, 2),
-                    flippable=False,
-                    flip_confidence="low_keep_design",
-                    note="正面无空闲落位，建议保持原设计（选「只贴顶层」手焊背面或走双面标准型）",
+                    space_available=False,
+                    review_status="space_blocked",
+                    context_clues=clues,
+                    note="正面无空闲无干涉落位，建议保持原布局（选「只贴顶层」手焊或双面贴片）",
                 )
             )
+            continue
 
-    all_ok = all(p.flippable for p in proposals)
-    high_conf = all_ok and all(p.flip_confidence == "high" for p in proposals)
-    ok_cnt = sum(1 for p in proposals if p.flippable)
-    if high_conf:
+        sx, sy, dist = hit
+        w = max(rect.width, 1.4)
+        h = max(rect.height, 1.0)
+        dynamic_occupied.append(Rect2D(sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2))
+
+        needs_ai_review = bool(cat in _CONTEXT_SENSITIVE_CATEGORIES or risk_tags or dist > 3.0)
+        status = "needs_ai_context_review" if needs_ai_review else "auto_clear"
+        if status == "auto_clear":
+            note = f"几何与电气均清晰：非敏感普通阻容，正面 ({sx:.1f},{sy:.1f})mm 有空位（平移 {dist:.1f}mm），可作为高置信翻面提议"
+        else:
+            note = (
+                f"正面 ({sx:.1f},{sy:.1f})mm 几何有空位（平移 {dist:.1f}mm），"
+                f"需 AI 结合整板功能与正反面分工研判是否适合移至正面"
+            )
+        proposals.append(
+            FlipCandidateProposal(
+                designator=des,
+                footprint=fp,
+                current_x_mm=round(rect.cx, 2),
+                current_y_mm=round(rect.cy, 2),
+                width_mm=round(w, 2),
+                height_mm=round(h, 2),
+                space_available=True,
+                review_status=status,
+                suggested_top_x_mm=sx,
+                suggested_top_y_mm=sy,
+                shift_distance_mm=dist,
+                context_clues=clues,
+                note=note,
+            )
+        )
+
+    all_space_ok = all(p.space_available for p in proposals)
+    ai_review_cnt = sum(1 for p in proposals if p.review_status == "needs_ai_context_review")
+    ok_cnt = sum(1 for p in proposals if p.space_available)
+
+    if all_space_ok and ai_review_cnt == 0:
         summary = (
-            f"高置信度可选提议：背面仅 {bot_count} 颗非敏感普通阻容且正面近邻均有空位，"
-            f"若改至正面可免手焊直走单面经济型（否则可直接保持原布局选「只贴顶层」）。"
+            f"几何与上下文均清晰：背面全部 {bot_count}/{bot_count} 颗非敏感阻容在正面近邻均有无干涉空位，"
+            f"翻回正面可解锁单面经济型（也可不改布局直接选「只贴顶层」）。"
+        )
+    elif all_space_ok:
+        summary = (
+            f"正面几何空间充足（{ok_cnt}/{bot_count} 颗均有落位），但其中 {ai_review_cnt} 颗含功能朝向/敏感线索（needs_ai_context_review）；"
+            f"请由 AI 先理解整板用途与正反面角色后再决定是建议翻面，还是保持原布局选「只贴顶层」。"
         )
     else:
         summary = (
-            f"建议保持原作者 PCB 布局不随意翻面（背面含物理朝向/敏感器件或受空间约束，仅 {ok_cnt}/{bot_count} 颗为可移普通阻容）；"
-            f"请优先直接对比「只贴顶层 / 只贴底层 / 顶层+底层全贴」三种不改设计的下单报价。"
+            f"正面仅能容纳 {ok_cnt}/{bot_count} 颗背面器件；建议保持原布局并直接对比「只贴顶层 / 只贴底层 / 双面全贴」三档报价。"
         )
+
     return FlipFeasibilityReport(
         source=source,
         board_bounds_mm=board_bounds,
         top_smd_count=top_count,
         bottom_smd_count=bot_count,
         needs_flip=True,
-        all_flippable=all_ok,
-        high_confidence_recommend=high_conf,
-        estimated_economic_unlock_cny=economic_unlock_estimate_cny if high_conf else 0.0,
+        all_space_available=all_space_ok,
+        ai_review_required_count=ai_review_cnt,
+        estimated_economic_unlock_cny=economic_unlock_estimate_cny if all_space_ok else 0.0,
         proposals=proposals,
         summary=summary,
     )

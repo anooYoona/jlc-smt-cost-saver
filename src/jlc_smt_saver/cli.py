@@ -195,9 +195,10 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
             continue
         for a in items:
             des = ",".join(a.designators)
-            if a.action_type == "replace_basic":
+            if a.action_type in ("replace_basic", "bind_basic"):
+                tag_txt = "[缺失补绑] " if a.action_type == "bind_basic" else ""
                 print(
-                    f"  - {des:18s} | {a.original_lcsc} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, 库存={a.target_stock}) "
+                    f"  - {des:18s} | {tag_txt}{a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, 库存={a.target_stock}) "
                     f"| 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
                 )
             elif a.action_type == "hand_solder_dnp":
@@ -314,18 +315,24 @@ def _cmd_flip_check(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
         return 0
-    print(f"=== 背面贴片翻面可行性评估 · {label} (source={report.source}) ===")
-    print(f"Top 器件: {report.top_smd_count} | Bottom 器件: {report.bottom_smd_count} | 需翻面: {report.needs_flip} | 全部可翻: {report.all_flippable}")
+    print(f"=== 背面贴片翻面空间与 AI 研判线索 · {label} (source={report.source}) ===")
+    print(
+        f"Top 器件: {report.top_smd_count} | Bottom 器件: {report.bottom_smd_count} | "
+        f"正面空间均足够: {report.all_space_available} | 需 AI 结合整板用途研判: {report.ai_review_required_count} 颗"
+    )
     print(f"结论: {report.summary}")
     for p in report.proposals:
-        if p.flippable:
+        if p.space_available:
+            badge = "高置信可直接提议" if p.review_status == "auto_clear" else "正面有空位·交AI研判"
             print(
-                f"  - [可翻] {p.designator:8s} ({p.footprint[:18]:18s}) "
-                f"现({p.current_x_mm:.1f},{p.current_y_mm:.1f})mm -> 建议正面({p.suggested_top_x_mm:.1f},{p.suggested_top_y_mm:.1f})mm "
+                f"  - [{badge}] {p.designator:8s} ({p.footprint[:18]:18s}) "
+                f"现({p.current_x_mm:.1f},{p.current_y_mm:.1f})mm -> 正面参考({p.suggested_top_x_mm:.1f},{p.suggested_top_y_mm:.1f})mm "
                 f"(平移 {p.shift_distance_mm:.1f}mm)"
             )
+            if p.context_clues:
+                print(f"      AI 线索: {'；'.join(p.context_clues)}")
         else:
-            print(f"  - [受限] {p.designator:8s} ({p.footprint[:18]:18s}) -> {p.note}")
+            print(f"  - [正面无空位] {p.designator:8s} ({p.footprint[:18]:18s}) -> {p.note}")
     return 0
 
 
