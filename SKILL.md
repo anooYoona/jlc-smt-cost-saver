@@ -28,6 +28,7 @@ Your mission is to slash real-world JLC SMT assembly cost (engineering fee, sten
 - **REDLINE 3 — Pinout & Polarity Verification**: Never approve a semiconductor replacement (MOSFET, BJT, LDO, diode, LED, IC) unless symbol/footprint pin number-to-function mapping matches 100%. Any pinout mismatch MUST be blocked (`RED`).
 - **REDLINE 4 — Zero Unverified Writeback**: Never claim an optimization succeeded until `.eprj3` writeback passes `format validate (0 ERROR)`, `netlist equivalence (0 diffs)`, `ERC = 0`, and `DRC = 0`.
 - **REDLINE 5 — No Fabricated Pricing/Stock**: Never invent LCSC stock counts, Basic/Extended classifications, or unit prices. Always cite live probe output or the timestamped local snapshot.
+- **REDLINE 6 — Non-Invasive First (Respect Original PCB Layout)**: Never assume the author's top/bottom component placement was accidental (bottom-side LEDs, sensors, buttons, antennas, and EMI/EMC layouts are intentional). Always present JLC's 3 native assembly-side quotes side-by-side (`只贴顶层` / `只贴底层` / `顶层,底层全贴`) without altering PCB layout first; only mention moving bottom passives to Top as an optional low-intrusion suggestion when `flip_confidence == "high"` (<= 4 non-sensitive ordinary R/C, zero physical-orientation/EMC constraints, shift <= 3mm).
 
 ## Standard 5-Step Workflow
 

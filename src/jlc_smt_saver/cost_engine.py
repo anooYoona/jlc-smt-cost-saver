@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .models import ComponentRecord, CostBreakdown, OptimizationScenario, ProcessIssue
 from .rules import DEFAULT_RULES, SmtRuleConfig
@@ -30,12 +30,17 @@ def evaluate_process_and_cost(
     dnp_designators: Optional[Set[str]] = None,
     exclude_plugins: bool = False,
     private_lib_keys: Optional[Set[str]] = None,
+    assembly_side: str = "both",  # "top_only" | "bottom_only" | "both"
 ) -> CostBreakdown:
-    """Compute exact process blockers and itemized CNY cost breakdown for one mode."""
+    """Compute exact process blockers and itemized CNY cost breakdown for one mode and side selection."""
+    if assembly_side not in ("top_only", "bottom_only", "both"):
+        raise ValueError(f"Unsupported assembly_side: {assembly_side}")
+
     dnp = set(dnp_designators or set())
     priv = {k.upper() for k in (private_lib_keys or set())}
 
     active_comps = []
+    other_side_manual: List[ComponentRecord] = []
     for c in components:
         if not c.add_into_bom:
             continue
@@ -43,6 +48,13 @@ def evaluate_process_and_cost(
             continue
         if exclude_plugins and c.mount_type == "plugin":
             continue
+        if c.mount_type != "plugin":
+            if assembly_side == "top_only" and c.side == "bottom":
+                other_side_manual.append(c)
+                continue
+            if assembly_side == "bottom_only" and c.side != "bottom":
+                other_side_manual.append(c)
+                continue
         active_comps.append(c)
 
     blockers: List[ProcessIssue] = []
@@ -257,9 +269,57 @@ def evaluate_process_and_cost(
         smd_bottom_count=len(smd_bot),
         total_smd_joints=total_smd_joints,
         total_plugin_joints=total_plugin_joints,
+        assembly_side=assembly_side,
+        other_side_manual_count=len(other_side_manual),
+        other_side_manual_designators=[c.designator for c in other_side_manual],
         blockers=blockers,
         warnings=warnings,
     )
+
+
+def evaluate_assembly_side_matrix(
+    components: List[ComponentRecord],
+    qty: int = 5,
+    rules: SmtRuleConfig = DEFAULT_RULES,
+    dnp_designators: Optional[Set[str]] = None,
+    exclude_plugins: bool = False,
+) -> Dict[str, Dict[str, Any]]:
+    """Evaluate JLC's 3 native assembly-side choices without altering the author's PCB layout:
+    - top_only    (只贴顶层)
+    - bottom_only (只贴底层)
+    - both        (顶层,底层全贴)
+    """
+    matrix: Dict[str, Dict[str, Any]] = {}
+    for side in ("top_only", "bottom_only", "both"):
+        econ = evaluate_process_and_cost(
+            components,
+            qty=qty,
+            mode="economic",
+            rules=rules,
+            dnp_designators=dnp_designators,
+            exclude_plugins=exclude_plugins,
+            assembly_side=side,
+        )
+        std = evaluate_process_and_cost(
+            components,
+            qty=qty,
+            mode="standard",
+            rules=rules,
+            dnp_designators=dnp_designators,
+            exclude_plugins=exclude_plugins,
+            assembly_side=side,
+        )
+        best_mode, best_total = choose_optimal_mode(econ, std)
+        best_cb = econ if best_mode == "economic" else std
+        matrix[side] = {
+            "assembly_side": side,
+            "best_mode": best_mode,
+            "best_total": best_total,
+            "best_breakdown": best_cb,
+            "economic": econ,
+            "standard": std,
+        }
+    return matrix
 
 
 def choose_optimal_mode(econ: CostBreakdown, std: CostBreakdown) -> Tuple[str, float]:

@@ -146,6 +146,9 @@ class CostBreakdown:
     smd_bottom_count: int
     total_smd_joints: int
     total_plugin_joints: int
+    assembly_side: str = "both"  # "top_only" | "bottom_only" | "both"
+    other_side_manual_count: int = 0
+    other_side_manual_designators: List[str] = field(default_factory=list)
     blockers: List[ProcessIssue] = field(default_factory=list)
     warnings: List[ProcessIssue] = field(default_factory=list)
 

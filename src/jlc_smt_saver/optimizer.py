@@ -7,7 +7,11 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from .catalog import CatalogEntry, JlcpcbSmtClient, PartCatalog
 from .context_analyzer import analyze_circuit_context, validate_replacement_candidate
-from .cost_engine import choose_optimal_mode, evaluate_process_and_cost
+from .cost_engine import (
+    choose_optimal_mode,
+    evaluate_assembly_side_matrix,
+    evaluate_process_and_cost,
+)
 from .models import ComponentRecord, CostBreakdown, NetSensitivity
 from .rules import DEFAULT_RULES, SmtRuleConfig
 from .specs import infer_category, normalize_package
@@ -47,6 +51,28 @@ class OptimizationAction:
 
 
 @dataclass
+class SideComparisonRow:
+    """Before vs After cost summary for one JLC native assembly-side choice (no PCB layout edit)."""
+
+    assembly_side: str  # "top_only" | "bottom_only" | "both"
+    label: str
+    before_mode: str
+    before_processing_fee: float
+    before_component_cost: float
+    before_total: float
+    after_safe_mode: str
+    after_safe_processing_fee: float
+    after_safe_total: float
+    after_safe_saving: float
+    after_full_mode: str
+    after_full_processing_fee: float
+    after_full_total: float
+    after_full_saving: float
+    other_side_manual_count: int
+    other_side_manual_designators: List[str] = field(default_factory=list)
+
+
+@dataclass
 class OptimizationPlan:
     """Complete Before/After optimization plan ready for AI explanation & M2 .eprj3 writeback."""
 
@@ -67,6 +93,7 @@ class OptimizationPlan:
     full_best_mode: str
     full_best_total: float
     full_savings: float
+    side_comparisons: List[SideComparisonRow] = field(default_factory=list)
     actions: List[OptimizationAction] = field(default_factory=list)
     enrichment_notes: List[str] = field(default_factory=list)
 
@@ -421,6 +448,41 @@ def build_optimization_plan(
     full_s = evaluate_process_and_cost(full_comps, qty=qty, mode="standard", rules=rules, dnp_designators=full_dnp)
     full_mode, full_total = choose_optimal_mode(full_e, full_s)
 
+    # Evaluate all 3 native JLC assembly-side options (只贴顶层 / 只贴底层 / 顶层+底层全贴) without altering PCB layout
+    base_side_m = evaluate_assembly_side_matrix(working, qty=qty, rules=rules)
+    cons_side_m = evaluate_assembly_side_matrix(cons_comps, qty=qty, rules=rules, dnp_designators=cons_dnp)
+    full_side_m = evaluate_assembly_side_matrix(full_comps, qty=qty, rules=rules, dnp_designators=full_dnp)
+    side_labels = {
+        "top_only": "只贴顶层",
+        "bottom_only": "只贴底层",
+        "both": "顶层,底层全贴",
+    }
+    side_comparisons: List[SideComparisonRow] = []
+    for sk in ("top_only", "bottom_only", "both"):
+        b_cb: CostBreakdown = base_side_m[sk]["best_breakdown"]
+        c_cb: CostBreakdown = cons_side_m[sk]["best_breakdown"]
+        f_cb: CostBreakdown = full_side_m[sk]["best_breakdown"]
+        side_comparisons.append(
+            SideComparisonRow(
+                assembly_side=sk,
+                label=side_labels[sk],
+                before_mode=base_side_m[sk]["best_mode"],
+                before_processing_fee=b_cb.processing_fee,
+                before_component_cost=b_cb.component_cost,
+                before_total=b_cb.total_cost,
+                after_safe_mode=cons_side_m[sk]["best_mode"],
+                after_safe_processing_fee=c_cb.processing_fee,
+                after_safe_total=c_cb.total_cost,
+                after_safe_saving=round(b_cb.total_cost - c_cb.total_cost, 2),
+                after_full_mode=full_side_m[sk]["best_mode"],
+                after_full_processing_fee=f_cb.processing_fee,
+                after_full_total=f_cb.total_cost,
+                after_full_saving=round(b_cb.total_cost - f_cb.total_cost, 2),
+                other_side_manual_count=f_cb.other_side_manual_count,
+                other_side_manual_designators=list(f_cb.other_side_manual_designators),
+            )
+        )
+
     return OptimizationPlan(
         qty=qty,
         rule_version=rules.rule_version,
@@ -439,6 +501,7 @@ def build_optimization_plan(
         full_best_mode=full_mode,
         full_best_total=full_total,
         full_savings=round(base_total - full_total, 2),
+        side_comparisons=side_comparisons,
         actions=actions,
         enrichment_notes=enrichment_notes,
     )

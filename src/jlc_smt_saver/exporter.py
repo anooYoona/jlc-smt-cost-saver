@@ -149,6 +149,24 @@ def export_checkout_verification_pack(
         f"- **预计节省 SMT 加工费**：`¥{before_cb.processing_fee - after_cb.processing_fee:.2f}`",
         f"- **预计节省总金额（含料费）**：`¥{before_cb.total_cost - after_cb.total_cost:.2f}`",
         "",
+        "## 一（续）、不改设计 · 嘉立创三贴片层并列报价（对应官网单选：只贴顶层 / 只贴底层 / 顶层,底层全贴）",
+        "",
+        "| 嘉立创贴片层选项 | 优化前（工艺 / 加工费 / 总计） | 优化后绿+蓝（省） | 优化后绿+黄+蓝（省） | 另一面手焊说明 |",
+        "| :--- | :---: | :---: | :---: | :--- |",
+    ]
+    for sc in plan.side_comparisons:
+        manual_txt = (
+            f"手焊 {sc.other_side_manual_count} 颗（{', '.join(sc.other_side_manual_designators[:6])}{'…' if sc.other_side_manual_count > 6 else ''}）"
+            if sc.other_side_manual_count > 0
+            else "无需手焊另一面贴片"
+        )
+        lines.append(
+            f"| **{sc.label}** | `{sc.before_mode}` · 加工 ¥{sc.before_processing_fee:.2f} / 总 ¥{sc.before_total:.2f} | "
+            f"¥{sc.after_safe_total:.2f} (**省 ¥{sc.after_safe_saving:.2f}**) | "
+            f"¥{sc.after_full_total:.2f} (**省 ¥{sc.after_full_saving:.2f}**) | {manual_txt} |"
+        )
+    lines.extend([
+        "",
         "## 二、嘉立创官网实际计价回填表（请上传 before / after 后填入校准）",
         "",
         "| 核对项 | 官网优化前实测 | 官网优化后实测 | 官网实际省钱 | 备注/差异 |",
@@ -164,7 +182,7 @@ def export_checkout_verification_pack(
         "",
         f"## 三、本次已写入 `after/` 的优化清单（{len(applied_actions)} 项）",
         "",
-    ]
+    ])
     for a in applied_actions:
         des = ",".join(a.designators)
         if a.action_type == "replace_basic":

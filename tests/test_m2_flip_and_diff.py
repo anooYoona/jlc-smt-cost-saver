@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+from jlc_smt_saver.cost_engine import evaluate_assembly_side_matrix
 from jlc_smt_saver.eda_writeback import diff_netlists
 from jlc_smt_saver.models import ComponentRecord
 from jlc_smt_saver.optimizer import OptimizationAction
@@ -11,7 +12,7 @@ from jlc_smt_saver.pcb_flip import analyze_flip_feasibility
 
 
 class TestM2FlipAndNetlistGuard(unittest.TestCase):
-    def test_flip_finds_free_top_spots_for_minority_bottom_parts(self) -> None:
+    def test_flip_respects_bottom_led_orientation_and_flags_ordinary_passive_only(self) -> None:
         comps = [
             ComponentRecord(
                 designator="U1",
@@ -37,33 +38,45 @@ class TestM2FlipAndNetlistGuard(unittest.TestCase):
                 mid_x_mm=30.0,
                 mid_y_mm=30.0,
             ),
-            # Bottom SMD part directly underneath U1 -> must shift slightly to find free top space!
+            # Ordinary non-sensitive bottom resistor near free top space -> flippable!
             ComponentRecord(
                 designator="R_BOT1",
                 footprint="R0603",
                 mount_type="smd",
                 side="bottom",
-                mid_x_mm=20.0,
-                mid_y_mm=20.0,
+                mid_x_mm=12.0,
+                mid_y_mm=28.0,
             ),
-            # Bottom SMD part on open area -> can flip right in place (shift ~0)
+            # Downward-facing bottom LED -> MUST NOT recommend moving to Top (respect original design!)
             ComponentRecord(
                 designator="LED_BOT1",
                 footprint="LED0805",
                 mount_type="smd",
                 side="bottom",
-                mid_x_mm=12.0,
-                mid_y_mm=28.0,
+                mid_x_mm=28.0,
+                mid_y_mm=12.0,
             ),
         ]
         report = analyze_flip_feasibility(components=comps, clearance_mm=0.6)
         self.assertTrue(report.needs_flip)
-        self.assertTrue(report.all_flippable)
+        self.assertFalse(report.high_confidence_recommend)
         by_des = {p.designator: p for p in report.proposals}
         self.assertTrue(by_des["R_BOT1"].flippable)
-        self.assertGreater(by_des["R_BOT1"].shift_distance_mm or 0.0, 0.0)
-        self.assertTrue(by_des["LED_BOT1"].flippable)
-        self.assertEqual(by_des["LED_BOT1"].shift_distance_mm, 0.0)
+        self.assertEqual(by_des["R_BOT1"].flip_confidence, "high")
+        self.assertFalse(by_des["LED_BOT1"].flippable)
+        self.assertEqual(by_des["LED_BOT1"].flip_confidence, "low_keep_design")
+
+    def test_three_side_assembly_matrix_without_layout_edits(self) -> None:
+        comps = [
+            ComponentRecord(designator="R1", lcsc_id="C25804", footprint="R0603", mount_type="smd", part_class="basic", side="top"),
+            ComponentRecord(designator="LED2", lcsc_id="C2297", footprint="LED0805", mount_type="smd", part_class="basic", side="bottom"),
+        ]
+        m = evaluate_assembly_side_matrix(comps, qty=5)
+        self.assertEqual(m["top_only"]["best_mode"], "economic")
+        self.assertEqual(m["top_only"]["best_breakdown"].other_side_manual_count, 1)
+        self.assertEqual(m["bottom_only"]["best_mode"], "economic")
+        self.assertEqual(m["both"]["best_mode"], "standard")
+        self.assertLess(m["top_only"]["best_total"], m["both"]["best_total"])
 
     def test_netlist_diff_verifies_equivalence_and_catches_broken_wire(self) -> None:
         before = {

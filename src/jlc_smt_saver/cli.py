@@ -159,13 +159,26 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
     f_cb = plan.full_economic if plan.full_best_mode == "economic" else plan.full_standard
 
     print(f"=== JLC SMT 四级优化账单 · {label} (Qty={plan.qty}, Rules={plan.rule_version}) ===")
-    print(f"原始基线 ({plan.baseline_best_mode:8s}) : {_fmt_cost_split(b_cb)}")
+    print("[不改原作者 PCB 布局 · 嘉立创三贴片层并列报价（只贴顶层 / 只贴底层 / 顶层,底层全贴）]")
+    for sc in plan.side_comparisons:
+        manual_note = (
+            f" | 另一面自焊 {sc.other_side_manual_count} 颗"
+            if sc.other_side_manual_count > 0
+            else " | 贴片全自动"
+        )
+        print(
+            f"  - {sc.label:8s} | 优化前 ¥{sc.before_total:7.2f} ({sc.before_mode:8s}, 加工¥{sc.before_processing_fee:6.2f}) "
+            f"-> 绿+蓝 ¥{sc.after_safe_total:7.2f} (省¥{sc.after_safe_saving:6.2f}) "
+            f"-> 绿+黄+蓝 ¥{sc.after_full_total:7.2f} (省¥{sc.after_full_saving:6.2f}){manual_note}"
+        )
+    print("")
+    print(f"双面全贴明细 ({plan.baseline_best_mode:8s}) : {_fmt_cost_split(b_cb)}")
     print(
-        f"绿+蓝    ({plan.conservative_best_mode:8s}) : {_fmt_cost_split(c_cb)} "
+        f"绿+蓝        ({plan.conservative_best_mode:8s}) : {_fmt_cost_split(c_cb)} "
         f"| 省加工费 ¥{b_cb.processing_fee - c_cb.processing_fee:.2f} / 总省 ¥{plan.conservative_savings:.2f}"
     )
     print(
-        f"绿+黄+蓝 ({plan.full_best_mode:8s}) : {_fmt_cost_split(f_cb)} "
+        f"绿+黄+蓝     ({plan.full_best_mode:8s}) : {_fmt_cost_split(f_cb)} "
         f"| 省加工费 ¥{b_cb.processing_fee - f_cb.processing_fee:.2f} / 总省 ¥{plan.full_savings:.2f}"
     )
 

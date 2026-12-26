@@ -15,8 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .context_analyzer import analyze_circuit_context
 from .models import ComponentRecord
-from .specs import normalize_package
+from .specs import infer_category, normalize_package
 
 _MIL_TO_MM = 0.0254
 
@@ -104,7 +105,7 @@ class Rect2D:
 
 @dataclass
 class FlipCandidateProposal:
-    """Placement feasibility result for flipping one bottom SMD part to top side."""
+    """Placement feasibility result for optionally moving one bottom SMD part to top side."""
 
     designator: str
     footprint: str
@@ -113,6 +114,7 @@ class FlipCandidateProposal:
     width_mm: float
     height_mm: float
     flippable: bool
+    flip_confidence: str = "low_keep_design"  # "high" | "low_keep_design"
     suggested_top_x_mm: Optional[float] = None
     suggested_top_y_mm: Optional[float] = None
     shift_distance_mm: Optional[float] = None
@@ -121,7 +123,7 @@ class FlipCandidateProposal:
 
 @dataclass
 class FlipFeasibilityReport:
-    """Board-level Bottom-to-Top flip feasibility report to regain Economic SMT."""
+    """Optional design-change proposal report (strictly gated by physical/EMC confidence)."""
 
     source: str  # "epcb2" | "pnp"
     board_bounds_mm: Optional[Rect2D]
@@ -129,6 +131,7 @@ class FlipFeasibilityReport:
     bottom_smd_count: int
     needs_flip: bool
     all_flippable: bool
+    high_confidence_recommend: bool
     estimated_economic_unlock_cny: float
     proposals: List[FlipCandidateProposal] = field(default_factory=list)
     summary: str = ""
@@ -408,19 +411,65 @@ def analyze_flip_feasibility(
             bottom_smd_count=bot_count,
             needs_flip=False,
             all_flippable=True,
+            high_confidence_recommend=False,
             estimated_economic_unlock_cny=0.0,
             proposals=[],
             summary="Single-sided SMD layout already satisfies Economic SMT single-side constraint.",
         )
 
     assert board_bounds is not None
+    comp_by_des = {c.designator: c for c in (components or [])}
+    sensitivities = analyze_circuit_context(components or []) if components else {}
+
+    # Physical orientation / HMI / RF / EMC exclusion: NEVER casually suggest moving LEDs,
+    # switches, connectors, sensors, antennas, crystals, or high-voltage/RF/feedback parts.
+    _NO_FLIP_CATEGORIES = {"LED", "SW", "J", "U", "Q", "L", "THERMISTOR", "VARISTOR"}
+    _NO_FLIP_RISK_TAGS = {
+        "HIGH_VOLTAGE_RAIL",
+        "FEEDBACK_DIVIDER",
+        "CURRENT_SENSE",
+        "TIMING_OR_XTAL",
+        "ESD_OR_USB_DATA",
+        "THERMISTOR_SENSOR",
+    }
+
     # Reserve landed top spots sequentially so proposed flipped components don't collide with each other!
     dynamic_occupied = list(top_obstacles)
     proposals: List[FlipCandidateProposal] = []
-    # Place larger bottom parts first
     bottom_targets.sort(key=lambda t: -(t[2].width * t[2].height))
 
     for des, fp, rect in bottom_targets:
+        comp_obj = comp_by_des.get(des)
+        cat = infer_category(
+            des,
+            comp_obj.description if comp_obj else "",
+            fp,
+            comp_obj.mpn if comp_obj else "",
+        )
+        sens = sensitivities.get(des)
+        blocked_tags = [t for t in (sens.risk_tags if sens else []) if t in _NO_FLIP_RISK_TAGS]
+
+        if cat in _NO_FLIP_CATEGORIES or blocked_tags:
+            why = (
+                f"物理朝向/结构器件 ({cat})"
+                if cat in _NO_FLIP_CATEGORIES
+                else f"敏感/EMC/高压网络 ({','.join(blocked_tags)})"
+            )
+            proposals.append(
+                FlipCandidateProposal(
+                    designator=des,
+                    footprint=fp,
+                    current_x_mm=round(rect.cx, 2),
+                    current_y_mm=round(rect.cy, 2),
+                    width_mm=round(rect.width, 2),
+                    height_mm=round(rect.height, 2),
+                    flippable=False,
+                    flip_confidence="low_keep_design",
+                    note=f"尊重原布局不建议翻面（{why}）；建议直接在嘉立创选「只贴顶层」+ 人工手焊该背面器件",
+                )
+            )
+            continue
+
         hit = _find_nearest_free_top_spot(
             target_cx=rect.cx,
             target_cy=rect.cy,
@@ -435,6 +484,7 @@ def analyze_flip_feasibility(
             w = max(rect.width, 1.4)
             h = max(rect.height, 1.0)
             dynamic_occupied.append(Rect2D(sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2))
+            is_high_conf = dist <= 3.0 and bot_count <= 4
             proposals.append(
                 FlipCandidateProposal(
                     designator=des,
@@ -444,10 +494,15 @@ def analyze_flip_feasibility(
                     width_mm=round(w, 2),
                     height_mm=round(h, 2),
                     flippable=True,
+                    flip_confidence="high" if is_high_conf else "low_keep_design",
                     suggested_top_x_mm=sx,
                     suggested_top_y_mm=sy,
                     shift_distance_mm=dist,
-                    note=f"Collision-free Top-side spot found ({dist:.1f}mm shift, clearance >= {clearance_mm}mm)",
+                    note=(
+                        f"可选高置信度提议：普通非敏感阻容，正面近邻 ({sx:.1f},{sy:.1f})mm 有空位（平移 {dist:.1f}mm）"
+                        if is_high_conf
+                        else f"仅作参考：正面 ({sx:.1f},{sy:.1f})mm 有空位，但平移距离 {dist:.1f}mm 或背面件数偏多，优先保持原布局选「只贴顶层」"
+                    ),
                 )
             )
         else:
@@ -460,18 +515,24 @@ def analyze_flip_feasibility(
                     width_mm=round(rect.width, 2),
                     height_mm=round(rect.height, 2),
                     flippable=False,
-                    note="No free top-side courtyard spot found; consider hand-soldering (DNP) or Standard SMT",
+                    flip_confidence="low_keep_design",
+                    note="正面无空闲落位，建议保持原设计（选「只贴顶层」手焊背面或走双面标准型）",
                 )
             )
 
     all_ok = all(p.flippable for p in proposals)
+    high_conf = all_ok and all(p.flip_confidence == "high" for p in proposals)
     ok_cnt = sum(1 for p in proposals if p.flippable)
-    summary = (
-        f"All {bot_count}/{bot_count} bottom SMD parts have collision-free Top-side landing spots -> "
-        f"flipping restores single-sided Economic SMT (est. setup+stencil unlock ~¥{economic_unlock_estimate_cny:.0f})."
-        if all_ok
-        else f"{ok_cnt}/{bot_count} bottom SMD parts fit on Top side; remaining parts should be hand-soldered (DNP) or kept in Standard SMT."
-    )
+    if high_conf:
+        summary = (
+            f"高置信度可选提议：背面仅 {bot_count} 颗非敏感普通阻容且正面近邻均有空位，"
+            f"若改至正面可免手焊直走单面经济型（否则可直接保持原布局选「只贴顶层」）。"
+        )
+    else:
+        summary = (
+            f"建议保持原作者 PCB 布局不随意翻面（背面含物理朝向/敏感器件或受空间约束，仅 {ok_cnt}/{bot_count} 颗为可移普通阻容）；"
+            f"请优先直接对比「只贴顶层 / 只贴底层 / 顶层+底层全贴」三种不改设计的下单报价。"
+        )
     return FlipFeasibilityReport(
         source=source,
         board_bounds_mm=board_bounds,
@@ -479,7 +540,8 @@ def analyze_flip_feasibility(
         bottom_smd_count=bot_count,
         needs_flip=True,
         all_flippable=all_ok,
-        estimated_economic_unlock_cny=economic_unlock_estimate_cny if all_ok else 0.0,
+        high_confidence_recommend=high_conf,
+        estimated_economic_unlock_cny=economic_unlock_estimate_cny if high_conf else 0.0,
         proposals=proposals,
         summary=summary,
     )

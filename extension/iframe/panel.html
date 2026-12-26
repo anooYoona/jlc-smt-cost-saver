@@ -103,6 +103,29 @@
   .kpi .meta { color: var(--muted); font-size: 11px; }
   .kpi.saving { border-color: rgba(16, 185, 129, 0.5); background: linear-gradient(180deg, rgba(16,185,129,0.12), var(--card)); }
   .kpi.saving .val { color: var(--green); }
+  .side-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .side-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .side-card:hover { border-color: #4b6599; }
+  .side-card.active {
+    border-color: var(--blue);
+    background: rgba(56, 189, 248, 0.09);
+    box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
+  }
+  .side-card .stitle { font-weight: 700; font-size: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .side-card .sprice { font-size: 13px; margin-top: 4px; }
+  .side-card .smeta { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .banner {
     background: var(--panel);
     border: 1px solid var(--border);
@@ -203,7 +226,13 @@
       <div class="sub" id="projectMeta">就绪：点击「扫描当前工程」自动读取原理图网表、PCB 正反面与基础库快照</div>
     </div>
     <div class="controls">
-      <label style="color:var(--muted);font-size:12px;">打样片数:</label>
+      <label style="color:var(--muted);font-size:12px;">贴片层:</label>
+      <select id="sideSelect">
+        <option value="top_only">只贴顶层</option>
+        <option value="bottom_only">只贴底层</option>
+        <option value="both" selected>顶层,底层全贴</option>
+      </select>
+      <label style="color:var(--muted);font-size:12px;">片数:</label>
       <select id="qtySelect">
         <option value="5" selected>5 片（打样）</option>
         <option value="20">20 片</option>
@@ -216,6 +245,24 @@
   </div>
 
   <div id="statusBanner" class="banner"></div>
+
+  <div class="side-strip" id="sideStrip">
+    <div class="side-card" data-side="top_only" id="cardTopOnly">
+      <div class="stitle"><span>🔘 只贴顶层（不改布局）</span><span class="mono" style="color:var(--green);" id="saveTopOnly">省 ¥0</span></div>
+      <div class="sprice" id="priceTopOnly">优化前 — → 优化后 —</div>
+      <div class="smeta" id="metaTopOnly">点击切换至「只贴顶层」核对明细</div>
+    </div>
+    <div class="side-card" data-side="bottom_only" id="cardBottomOnly">
+      <div class="stitle"><span>🔘 只贴底层（不改布局）</span><span class="mono" style="color:var(--green);" id="saveBottomOnly">省 ¥0</span></div>
+      <div class="sprice" id="priceBottomOnly">优化前 — → 优化后 —</div>
+      <div class="smeta" id="metaBottomOnly">点击切换至「只贴底层」核对明细</div>
+    </div>
+    <div class="side-card active" data-side="both" id="cardBoth">
+      <div class="stitle"><span>🔘 顶层,底层全贴（不改布局）</span><span class="mono" style="color:var(--green);" id="saveBoth">省 ¥0</span></div>
+      <div class="sprice" id="priceBoth">优化前 — → 优化后 —</div>
+      <div class="smeta" id="metaBoth">点击切换至「双面全贴」核对明细</div>
+    </div>
+  </div>
 
   <div class="kpi-grid">
     <div class="kpi">
@@ -395,13 +442,18 @@
     return map[n] || n;
   }
 
-  function evalCost(comps, qty, mode) {
-    let topSmd = 0, botSmd = 0, finePitch = false, has0201 = false;
+  function evalCost(comps, qty, mode, assemblySide) {
+    const sideChoice = assemblySide || 'both';
+    let topSmd = 0, botSmd = 0, otherSideManual = 0, finePitch = false, has0201 = false;
     const groups = new Map();
     let smdJoints = 0, pluginJoints = 0;
 
     for (const c of comps) {
       if (!c.addIntoBom || c._dnp) continue;
+      if (c.mountType !== 'plugin') {
+        if (sideChoice === 'top_only' && c.side === 'bottom') { otherSideManual++; continue; }
+        if (sideChoice === 'bottom_only' && c.side !== 'bottom') { otherSideManual++; continue; }
+      }
       const key = c.lcsc ? c.lcsc.toUpperCase() : ('NO_LCSC::' + c.designator);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(c);
@@ -453,13 +505,13 @@
       mode, eligible: blockers.length === 0, blockers,
       setupFee, stencilFee, feederFee, jointFee: +jointFee.toFixed(2),
       processingFee, compCost: +compCost.toFixed(2), total,
-      basicTypes, extTypes, pluginTypes, topSmd, botSmd
+      basicTypes, extTypes, pluginTypes, topSmd, botSmd, otherSideManual
     };
   }
 
-  function bestCost(comps, qty) {
-    const e = evalCost(comps, qty, 'economic');
-    const s = evalCost(comps, qty, 'standard');
+  function bestCost(comps, qty, assemblySide) {
+    const e = evalCost(comps, qty, 'economic', assemblySide);
+    const s = evalCost(comps, qty, 'standard', assemblySide);
     if (e.eligible && e.total <= s.total) return { best: e, econ: e, std: s };
     return { best: s, econ: e, std: s };
   }
@@ -655,9 +707,31 @@
 
   function renderAll() {
     const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
-    const base = bestCost(currentComponents, qty);
+    const activeSide = document.getElementById('sideSelect').value || 'both';
     const afterComps = simulateSelected(currentComponents, currentActions);
-    const after = bestCost(afterComps, qty);
+
+    // Update 3-side comparison strip (只贴顶层 / 只贴底层 / 顶层,底层全贴 — zero PCB layout modification!)
+    const sideSpecs = [
+      ['top_only', 'cardTopOnly', 'saveTopOnly', 'priceTopOnly', 'metaTopOnly'],
+      ['bottom_only', 'cardBottomOnly', 'saveBottomOnly', 'priceBottomOnly', 'metaBottomOnly'],
+      ['both', 'cardBoth', 'saveBoth', 'priceBoth', 'metaBoth']
+    ];
+    for (const [sk, cardId, saveId, priceId, metaId] of sideSpecs) {
+      const bSide = bestCost(currentComponents, qty, sk);
+      const aSide = bestCost(afterComps, qty, sk);
+      const sv = +(bSide.best.total - aSide.best.total).toFixed(2);
+      document.getElementById(cardId).classList.toggle('active', sk === activeSide);
+      document.getElementById(saveId).textContent = '省 ¥' + sv.toFixed(2);
+      document.getElementById(priceId).textContent =
+        '¥' + bSide.best.total.toFixed(2) + ' → ¥' + aSide.best.total.toFixed(2) +
+        ' (' + (aSide.best.mode === 'economic' ? '经济型' : '标准型') + ')';
+      document.getElementById(metaId).textContent =
+        '加工 ¥' + aSide.best.processingFee.toFixed(2) + ' + 料 ¥' + aSide.best.compCost.toFixed(2) +
+        (aSide.best.otherSideManual > 0 ? (' · 另一面自焊 ' + aSide.best.otherSideManual + ' 颗') : ' · 贴片全自动');
+    }
+
+    const base = bestCost(currentComponents, qty, activeSide);
+    const after = bestCost(afterComps, qty, activeSide);
 
     const saveTotal = +(base.best.total - after.best.total).toFixed(2);
     const saveProc = +(base.best.processingFee - after.best.processingFee).toFixed(2);
@@ -926,6 +1000,18 @@
   document.getElementById('demoBtn').addEventListener('click', loadDemoBoard);
   document.getElementById('applyBtn').addEventListener('click', applyCheckedToEda);
   document.getElementById('exportBomBtn').addEventListener('click', exportOptimizedBomCsv);
+  document.getElementById('sideSelect').addEventListener('change', () => {
+    if (currentComponents.length) renderAll();
+  });
+  document.querySelectorAll('.side-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const side = card.getAttribute('data-side');
+      if (side) {
+        document.getElementById('sideSelect').value = side;
+        if (currentComponents.length) renderAll();
+      }
+    });
+  });
   document.getElementById('qtySelect').addEventListener('change', () => {
     if (currentComponents.length) {
       const qty = parseInt(document.getElementById('qtySelect').value, 10) || 5;
