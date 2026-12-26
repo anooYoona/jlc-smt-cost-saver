@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .catalog import JlcpcbSmtClient, LcedaCliDeviceProbe, PartCatalog
 from .context_analyzer import analyze_circuit_context
 from .cost_engine import build_what_if_scenarios, simulate_quantities
+from .eda_extract import extract_project_boards
+from .exporter import export_checkout_verification_pack
+from .models import ComponentRecord, CostBreakdown
 from .optimizer import build_optimization_plan
 from .parsers import load_board_components
 from .rules import DEFAULT_RULES, SmtRuleConfig
@@ -23,15 +27,54 @@ def _load_rules(rules_path: Optional[str]) -> SmtRuleConfig:
     return DEFAULT_RULES
 
 
-def _cmd_analyze(args: argparse.Namespace) -> int:
-    if not any([args.bom, args.pnp, args.netlist]):
-        print("Error: provide at least one of --bom, --pnp, or --netlist", file=sys.stderr)
-        return 2
+def _load_components_from_args(args: argparse.Namespace) -> Tuple[List[ComponentRecord], str]:
+    """Load components either directly from --project (.eprj2/.eprj3) or from BOM/PnP/Netlist."""
+    if getattr(args, "project", None):
+        proj_path = Path(args.project)
+        with tempfile.TemporaryDirectory(prefix="jlc_smt_extract_") as td:
+            boards = extract_project_boards(project_path=proj_path, output_dir=td)
+            if not boards:
+                raise RuntimeError(f"No PCB boards extracted from {proj_path}")
+            idx = getattr(args, "board_index", 0)
+            if idx < 0 or idx >= len(boards):
+                raise IndexError(
+                    f"--board-index {idx} out of range (project has {len(boards)} board(s): "
+                    + ", ".join(f"{i}:{b.board_name}" for i, b in enumerate(boards))
+                    + ")"
+                )
+            board = boards[idx]
+            comps = load_board_components(board.bom_path, board.pnp_path, board.netlist_path)
+            return comps, f"{board.project_title} / {board.board_name}"
 
-    rules = _load_rules(args.rules)
+    if not any([args.bom, args.pnp, args.netlist]):
+        raise ValueError("Provide --project <.eprj2/.eprj3> or at least one of --bom, --pnp, --netlist")
+
     comps = load_board_components(
         bom_path=args.bom, pnp_path=args.pnp, netlist_path=args.netlist
     )
+    label = Path(args.bom or args.netlist or args.pnp).parent.name
+    return comps, label
+
+
+def _fmt_cost_split(cb: CostBreakdown) -> str:
+    ext_all = cb.extended_types + cb.unknown_types
+    return (
+        f"总计 ¥{cb.total_cost:7.2f} "
+        f"[SMT加工费 ¥{cb.processing_fee:6.2f} (工¥{cb.setup_fee:g}+钢¥{cb.stencil_fee:g}"
+        f"+换¥{cb.basic_feeder_fee + cb.extended_feeder_fee:g}+焊¥{cb.joint_cost + cb.plugin_cost:.2f}) "
+        f"+ 元器件 ¥{cb.component_cost:6.2f}] "
+        f"| 料种 {cb.basic_types + ext_all}(基础{cb.basic_types}/扩展{ext_all}/插件{cb.plugin_types})"
+    )
+
+
+def _cmd_analyze(args: argparse.Namespace) -> int:
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    rules = _load_rules(args.rules)
     catalog = PartCatalog.load_default(args.snapshot)
     live_client = (
         JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
@@ -43,23 +86,14 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     scenarios = build_what_if_scenarios(comps, qty=args.qty, rules=rules)
 
     protected = [s for s in sensitivities.values() if s.is_protected]
-    ext_groups: Dict[str, List[str]] = {}
-    plugin_groups: Dict[str, List[str]] = {}
-    for c in comps:
-        if c.mount_type == "plugin":
-            plugin_groups.setdefault(c.bom_key, []).append(c.designator)
-        elif c.part_class in ("extended", "unknown"):
-            ext_groups.setdefault(c.bom_key, []).append(c.designator)
-
     payload: Dict[str, Any] = {
+        "board": label,
         "rule_version": rules.rule_version,
         "calibrated": rules.calibrated,
         "qty": args.qty,
         "component_count": len(comps),
         "unique_bom_types": len({c.bom_key for c in comps}),
         "protected_component_count": len(protected),
-        "smd_extended_or_unknown_types": len(ext_groups),
-        "plugin_types": len(plugin_groups),
         "scenarios": [asdict(sc) for sc in scenarios],
         "protected_components": [asdict(s) for s in protected],
     }
@@ -68,46 +102,31 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"=== JLC SMT Cost Saver v0.1 ({rules.rule_version}) ===")
-    print(
-        f"Components: {len(comps)} | Unique BOM types: {payload['unique_bom_types']} | "
-        f"SMD Extended/Unknown types: {len(ext_groups)} | Plugin types: {len(plugin_groups)} | Qty: {args.qty}"
-    )
-    print("")
-    print("[Cost Scenarios (CNY, baseline rules before M1 checkout calibration)]")
+    print(f"=== JLC SMT Cost Saver · {label} ({rules.rule_version}, Qty={args.qty}) ===")
     for sc in scenarios:
-        e = sc.economic
-        s = sc.standard
-        e_flag = "OK" if e.eligible else "BLOCKED"
-        print(
-            f"- {sc.name:29s} | Econ({e_flag}): ¥{e.total_cost:7.2f} "
-            f"(eng ¥{e.setup_fee:g} + ext ¥{e.extended_feeder_fee:g} + jnt ¥{e.joint_cost + e.plugin_cost:.2f}) | "
-            f"Std: ¥{s.total_cost:7.2f} | Best: {sc.recommended_mode:8s} ¥{sc.recommended_total:7.2f} "
-            f"(Save ¥{sc.savings_vs_baseline:6.2f})"
-        )
-        for blk in e.blockers:
-            print(f"    [ECON BLOCKER] {blk.code}: {blk.message}")
+        best_cb = sc.economic if sc.recommended_mode == "economic" else sc.standard
+        print(f"- {sc.name:29s} | {sc.recommended_mode:8s} | {_fmt_cost_split(best_cb)} | Save ¥{sc.savings_vs_baseline:6.2f}")
+        for blk in sc.economic.blockers:
+            print(f"    [经济型阻断] {blk.code}: {blk.message}")
 
-    print("")
-    print(f"[Circuit Context Redlines ({len(protected)} sensitive/flagged components)]")
+    print(f"\n[电路语境红线 ({len(protected)} 颗敏感/告警器件)]")
     for item in protected[:20]:
         tags = ",".join(item.risk_tags)
         reason = "; ".join(item.reasons[:2]) if item.reasons else ""
         print(f"- {item.designator:6s} [{tags}] {reason}")
     if len(protected) > 20:
-        print(f"... and {len(protected) - 20} more flagged components (use --json for full list)")
+        print(f"... 其余 {len(protected) - 20} 颗请使用 --json 查看完整清单")
     return 0
 
 
 def _cmd_optimize(args: argparse.Namespace) -> int:
-    if not any([args.bom, args.pnp, args.netlist]):
-        print("Error: provide at least one of --bom, --pnp, or --netlist", file=sys.stderr)
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
 
     rules = _load_rules(args.rules)
-    comps = load_board_components(
-        bom_path=args.bom, pnp_path=args.pnp, netlist_path=args.netlist
-    )
     catalog = PartCatalog.load_default(args.snapshot)
     live_client = (
         JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
@@ -133,76 +152,127 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
 
+    b_cb = plan.baseline_economic if plan.baseline_best_mode == "economic" else plan.baseline_standard
+    c_cb = plan.conservative_economic if plan.conservative_best_mode == "economic" else plan.conservative_standard
+    f_cb = plan.full_economic if plan.full_best_mode == "economic" else plan.full_standard
+
+    print(f"=== JLC SMT 四级优化账单 · {label} (Qty={plan.qty}, Rules={plan.rule_version}) ===")
+    print(f"原始基线 ({plan.baseline_best_mode:8s}) : {_fmt_cost_split(b_cb)}")
     print(
-        f"=== JLC SMT 4-Tier Optimization Plan (Qty={plan.qty}, Rules={plan.rule_version}, Snapshot={plan.catalog_updated_at}) ==="
+        f"绿+蓝    ({plan.conservative_best_mode:8s}) : {_fmt_cost_split(c_cb)} "
+        f"| 省加工费 ¥{b_cb.processing_fee - c_cb.processing_fee:.2f} / 总省 ¥{plan.conservative_savings:.2f}"
     )
     print(
-        f"Baseline Best      : {plan.baseline_best_mode:8s} ¥{plan.baseline_best_total:7.2f} "
-        f"(Econ ¥{plan.baseline_economic.total_cost:.2f} [elig={plan.baseline_economic.eligible}] | Std ¥{plan.baseline_standard.total_cost:.2f})"
-    )
-    print(
-        f"Green + Blue (Safe): {plan.conservative_best_mode:8s} ¥{plan.conservative_best_total:7.2f} "
-        f"(Save ¥{plan.conservative_savings:6.2f})"
-    )
-    print(
-        f"Green+Yellow+Blue  : {plan.full_best_mode:8s} ¥{plan.full_best_total:7.2f} "
-        f"(Save ¥{plan.full_savings:6.2f})"
+        f"绿+黄+蓝 ({plan.full_best_mode:8s}) : {_fmt_cost_split(f_cb)} "
+        f"| 省加工费 ¥{b_cb.processing_fee - f_cb.processing_fee:.2f} / 总省 ¥{plan.full_savings:.2f}"
     )
 
-    for tier, label in (
-        ("green", "[GREEN · Safe Auto-Replace Basic Parts]"),
-        ("yellow", "[YELLOW · Context-Verified Recommendations (Confirm Before Writeback)]"),
-        ("blue", "[BLUE · Hand-Solder / DNP Trim]"),
-        ("red", "[RED · Safety Redline Blocks & Zero-Stock Alerts]"),
+    for tier, heading in (
+        ("green", "[绿灯 · 零降级安全自动替]"),
+        ("yellow", "[黄灯 · 电路语境核验推荐（需确认）]"),
+        ("blue", "[蓝灯 · 直插改手焊 DNP]"),
+        ("red", "[红灯 · 防烧板拦截与 0 库存/伪编号排雷]"),
     ):
         items = plan.actions_by_tier(tier)
-        print(f"\n{label} ({len(items)})")
+        print(f"\n{heading} ({len(items)})")
         if not items:
-            print("  (none)")
+            print("  (无)")
             continue
         for a in items:
             des = ",".join(a.designators)
             if a.action_type == "replace_basic":
                 print(
-                    f"  - {des:18s} | {a.original_lcsc} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, stock={a.target_stock}) "
-                    f"| Net Save ¥{a.estimated_net_saving_cny:.2f}"
+                    f"  - {des:18s} | {a.original_lcsc} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, 库存={a.target_stock}) "
+                    f"| 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
                 )
             elif a.action_type == "hand_solder_dnp":
                 print(
-                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_footprint}) -> DNP Hand-Solder "
-                    f"| Net Save ¥{a.estimated_net_saving_cny:.2f}"
+                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_footprint}) -> 改手焊 DNP "
+                    f"| 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
                 )
             else:
                 print(
-                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}, stock={a.original_stock})"
+                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}, 库存={a.original_stock})"
                 )
             for r in a.reasons:
-                print(f"      reason: {r}")
+                print(f"      说明: {r}")
             for rej in a.rejected_candidates[:3]:
-                print(f"      blocked candidate {rej.lcsc_id} ({rej.mpn}): {'; '.join(rej.violations)}")
+                print(f"      已拦截候选 {rej.lcsc_id} ({rej.mpn}): {'; '.join(rej.violations)}")
+    return 0
+
+
+def _cmd_export_order(args: argparse.Namespace) -> int:
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    rules = _load_rules(args.rules)
+    catalog = PartCatalog.load_default(args.snapshot)
+    live_client = (
+        JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
+        if args.online
+        else None
+    )
+    tiers = {t.strip().lower() for t in args.tiers.split(",") if t.strip()}
+    plan = build_optimization_plan(
+        comps,
+        qty=args.qty,
+        rules=rules,
+        catalog=catalog,
+        live_client=live_client,
+        allow_plugin_dnp="blue" in tiers,
+    )
+    res = export_checkout_verification_pack(
+        components=comps,
+        plan=plan,
+        catalog=catalog,
+        output_dir=args.out,
+        tiers=tiers,
+        gerber_path=args.gerber,
+        board_label=label,
+    )
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+    print(f"=== 已导出嘉立创 SMT 官网对账下单包 ({label}) ===")
+    print(f"输出目录      : {res['output_dir']}")
+    print(f"优化前文件    : {res['before_bom']} ({res['before_bom_rows']}料种) | {res['before_pnp']} ({res['before_pnp_rows']}器件)")
+    print(f"优化后文件    : {res['after_bom']} ({res['after_bom_rows']}料种) | {res['after_pnp']} ({res['after_pnp_rows']}器件)")
+    print(f"官网对账回填单: {res['verify_md']}")
+    print(
+        f"预估节省      : SMT加工费 ¥{res['processing_fee_saving_cny']:.2f} | 含料总省 ¥{res['total_saving_cny']:.2f}"
+    )
     return 0
 
 
 def _cmd_simulate(args: argparse.Namespace) -> int:
-    if not any([args.bom, args.pnp, args.netlist]):
-        print("Error: provide at least one of --bom, --pnp, or --netlist", file=sys.stderr)
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 2
     rules = _load_rules(args.rules)
-    comps = load_board_components(
-        bom_path=args.bom, pnp_path=args.pnp, netlist_path=args.netlist
+    catalog = PartCatalog.load_default(args.snapshot)
+    live_client = (
+        JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
+        if args.online
+        else None
     )
+    catalog.enrich_components(comps, live_client=live_client)
     qtys = [int(x.strip()) for x in args.qtys.split(",") if x.strip()]
     rows = simulate_quantities(
         comps, qtys=qtys, rules=rules, exclude_plugins=args.exclude_plugins
     )
     if args.json:
-        print(json.dumps({"rule_version": rules.rule_version, "simulations": rows}, ensure_ascii=False, indent=2))
+        print(json.dumps({"board": label, "rule_version": rules.rule_version, "simulations": rows}, ensure_ascii=False, indent=2))
         return 0
-    print(f"=== Quantity Sensitivity Simulation ({rules.rule_version}, exclude_plugins={args.exclude_plugins}) ===")
+    print(f"=== 打样片数动态最优求解 · {label} ({rules.rule_version}, exclude_plugins={args.exclude_plugins}) ===")
     for r in rows:
         print(
-            f"Qty={r['qty']:4d} | Econ(elig={str(r['economic_eligible']):5s}): ¥{r['economic_total_cny']:8.2f} | "
-            f"Std: ¥{r['standard_total_cny']:8.2f} | Recommended: {r['recommended_mode']:8s} (¥{r['recommended_total_cny']:.2f})"
+            f"Qty={r['qty']:4d} | 经济型(elig={str(r['economic_eligible']):5s}): ¥{r['economic_total_cny']:8.2f} | "
+            f"标准型: ¥{r['standard_total_cny']:8.2f} | 推荐: {r['recommended_mode']:8s} (¥{r['recommended_total_cny']:.2f})"
         )
     return 0
 
@@ -226,8 +296,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    for name in ("analyze", "optimize", "simulate"):
+    for name in ("analyze", "optimize", "export-order", "simulate"):
         p = sub.add_parser(name)
+        p.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3) for direct extraction")
+        p.add_argument("--board-index", type=int, default=0, help="Board index for multi-PCB projects (default: 0)")
         p.add_argument("--bom", help="Path to EasyEDA Pro BOM CSV/TSV")
         p.add_argument("--pnp", help="Path to EasyEDA Pro PnP CSV/TSV")
         p.add_argument("--netlist", help="Path to EasyEDA Pro netlist.json")
@@ -243,6 +315,12 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--no-plugin-dnp", action="store_true", help="Keep through-hole plugins in SMT BOM")
             p.add_argument("--export-plan", help="Export structured optimization plan JSON for M2 writeback")
             p.set_defaults(func=_cmd_optimize)
+        elif name == "export-order":
+            p.add_argument("--qty", type=int, default=5, help="Board assembly quantity (default: 5)")
+            p.add_argument("--tiers", default="green,yellow,blue", help="Comma-separated tiers to apply (default: green,yellow,blue)")
+            p.add_argument("--gerber", help="Optional Gerber zip path to copy into before/ and after/")
+            p.add_argument("--out", required=True, help="Output directory for before/ and after/ verification packs")
+            p.set_defaults(func=_cmd_export_order)
         else:
             p.add_argument("--qtys", default="5,20,50,100", help="Comma-separated board quantities")
             p.add_argument("--exclude-plugins", action="store_true", help="Exclude through-hole/plugin parts (hand-solder DNP)")

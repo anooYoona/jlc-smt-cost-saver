@@ -46,39 +46,37 @@ flowchart LR
 
 ## 快速开始（Python 3.11+ · 推荐 `uv` · 零第三方依赖）
 
-仓库内置 `.python-version`（`3.13`）且不依赖任何第三方 Python 包，支持 `uv` 一键运行或原生 `python3` 直接运行。
+仓库内置 `.python-version`（`3.11`）且不依赖任何第三方 Python 包，支持 `uv` 一键运行或原生 `python3`（3.11–3.15+）直接运行。
 
 ### 1. 运行自动化单元测试
 ```bash
-# 使用 uv（推荐，自动使用 Python 3.13）
+# 使用 uv（推荐，自动对齐 Python 3.11 基线）
 uv run python -m unittest discover -s tests -v
 
 # 或使用本机 Python 3.11+
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
 
-### 2. 分析与优化任意 EasyEDA Pro 导出工程（BOM + PnP + Netlist）
+### 2. 一键分析、优化并导出「嘉立创官网对账下单包」
 ```bash
-# 体检算账 + 敏感网络保护红线分析
-uv run jlc-smt-saver analyze \
-  --bom /path/to/BOM.csv \
-  --pnp /path/to/PnP.csv \
-  --netlist /path/to/netlist.json \
-  --qty 5
+# 方式 A：直接传入嘉立创 EDA 工程文件（.eprj2 / .eprj3，自动驱动本机 LCEDA-Pro 提取）
+uv run jlc-smt-saver optimize --project /path/to/MyBoard.eprj3 --qty 5
 
-# 输出绿/黄/蓝/红四级真实替换与手焊降本方案（默认离线可复现快照，加 --online 实时查库存）
+# 方式 B：传入已导出的 BOM + PnP + Netlist
 uv run jlc-smt-saver optimize \
   --bom /path/to/BOM.csv \
   --pnp /path/to/PnP.csv \
   --netlist /path/to/netlist.json \
   --qty 5
 
-# 对比不同打样片数（5 / 20 / 50 / 100 片）下的经济型/标准型动态最优解
-uv run jlc-smt-saver simulate \
+# 一键生成「优化前 before/ vs 优化后 after/」可直接上传嘉立创 SMT 官网计价核验的 BOM + PnP 文件包
+uv run jlc-smt-saver export-order \
   --bom /path/to/BOM.csv \
   --pnp /path/to/PnP.csv \
   --netlist /path/to/netlist.json \
-  --qtys 5,20,50,100
+  --gerber /path/to/Gerber.zip \
+  --out ./jlc_checkout_verify \
+  --qty 5
 ```
 
 ---

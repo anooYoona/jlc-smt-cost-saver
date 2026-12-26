@@ -22,6 +22,7 @@ class ComponentRecord:
     pin_count: int = 2
     mid_x_mm: Optional[float] = None
     mid_y_mm: Optional[float] = None
+    rotation_deg: float = 0.0
     unit_price_cny: Optional[float] = None
     stock_count: Optional[int] = None
     add_into_bom: bool = True
@@ -147,6 +148,19 @@ class CostBreakdown:
     total_plugin_joints: int
     blockers: List[ProcessIssue] = field(default_factory=list)
     warnings: List[ProcessIssue] = field(default_factory=list)
+
+    @property
+    def processing_fee(self) -> float:
+        """SMT processing & assembly fee excluding component body cost (matches JLC checkout split)."""
+        return round(
+            self.setup_fee
+            + self.stencil_fee
+            + self.basic_feeder_fee
+            + self.extended_feeder_fee
+            + self.joint_cost
+            + self.plugin_cost,
+            2,
+        )
 
 
 @dataclass

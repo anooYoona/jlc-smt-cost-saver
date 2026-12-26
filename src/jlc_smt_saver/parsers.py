@@ -331,6 +331,7 @@ def load_board_components(
             ]
         )
 
+        rot_val = _parse_mm(pnp.get("rotation", "")) if pnp else None
         rec = ComponentRecord(
             designator=des,
             lcsc_id=lcsc_id,
@@ -344,6 +345,7 @@ def load_board_components(
             pin_count=max(1, pin_count),
             mid_x_mm=_parse_mm(pnp.get("mid x", "")),
             mid_y_mm=_parse_mm(pnp.get("mid y", "")),
+            rotation_deg=rot_val if rot_val is not None else 0.0,
             add_into_bom=add_into_bom,
             convert_to_pcb=convert_to_pcb,
             description=description,
