@@ -21,4 +21,6 @@ extension/build/
 # Runtime caches & temporary EDA headless outputs
 .cache/
 .tmp/
+exports/
+evals/providers.local.json
 *.bak

@@ -10,14 +10,15 @@ from typing import Any, Dict
 
 @dataclass(frozen=True)
 class SmtRuleConfig:
-    """Configurable domestic JLC SMT (CNY) rules baseline.
+    """Configurable domestic JLC SMT (CNY) pricing & process rules.
 
-    Note: Baseline values align with public JLC SMT guidelines and are designed
-    to be calibrated against live jlc-smt.com checkout quotes in M1.
+    Calibrated on 2026-12-26 against official domestic JLC SMT (`jlc-smt.com`)
+    checkout PDF quotes across Economic Single-Side, Standard Single-Side, and
+    Standard Double-Side (¥0.00 processing-fee error across all 3 modes).
     """
 
-    rule_version: str = "jlc-cn-baseline-v0.1"
-    calibrated: bool = False
+    rule_version: str = "jlc-cn-calibrated-202612"
+    calibrated: bool = True
     currency: str = "CNY"
 
     # Economic SMT (经济型)
@@ -28,23 +29,30 @@ class SmtRuleConfig:
     economic_extended_feeder_fee: float = 20.0
     economic_smd_joint_fee: float = 0.01
     economic_plugin_joint_fee: float = 0.10
+    economic_packaging_fee: float = 0.0
     economic_allow_double_side: bool = False
     economic_min_pitch_mm: float = 0.40
 
     # Standard SMT (标准型)
     standard_setup_fee_single: float = 150.0
     standard_setup_fee_double: float = 300.0
-    standard_stencil_fee_per_side: float = 60.0
+    standard_stencil_fee_per_side: float = 50.0
     standard_basic_feeder_fee: float = 8.0
     standard_preferred_feeder_fee: float = 8.0
     standard_extended_feeder_fee: float = 8.0
-    standard_smd_joint_fee: float = 0.015
+    standard_smd_joint_fee: float = 0.01
     standard_plugin_joint_fee: float = 0.10
+    standard_packaging_fee: float = 3.23
     standard_allow_double_side: bool = True
     standard_min_pitch_mm: float = 0.35
 
-    # Private library / full reel option (私有库/整盘)
-    private_lib_feeder_fee: float = 5.0
+    # Official JLCEDA design + >1 m^2 total PCB area SMD joint discount (0.005 CNY/pad)
+    jlceda_large_area_threshold_m2: float = 1.0
+    jlceda_large_area_smd_joint_fee: float = 0.005
+
+    # Private library loose-stock feeder fee in Economic mode (verified ¥20/type on Y1 demo PDF;
+    # Standard mode caps feeder fee at ¥8/type)
+    private_lib_feeder_fee: float = 20.0
 
     # Heuristic threshold for suggesting flipping bottom SMD to top
     max_flippable_bottom_parts: int = 5

@@ -153,6 +153,14 @@ def _normalize_side(layer: str) -> str:
     return "unknown"
 
 
+def _clean_prop(val: Any) -> str:
+    """Strip whitespace and discard unresolved EasyEDA template tokens like '={Value}'."""
+    s = str(val or "").strip()
+    if re.match(r"^=\{[^}]+\}$", s):
+        return ""
+    return s
+
+
 def _normalize_lcsc(val: str) -> str:
     s = (val or "").strip().upper()
     m = re.match(r"^(C\d{4,})$", s)
@@ -270,36 +278,41 @@ def load_board_components(
             continue
 
         lcsc_id = _normalize_lcsc(
-            bom.get("supplier part")
-            or bom.get("lcsc part")
-            or bom.get("lcsc")
-            or str(props.get("Supplier Part") or "")
+            _clean_prop(bom.get("supplier part"))
+            or _clean_prop(bom.get("lcsc part"))
+            or _clean_prop(bom.get("lcsc"))
+            or _clean_prop(props.get("Supplier Part"))
         )
         mpn = (
-            bom.get("manufacturer part")
-            or str(props.get("Manufacturer Part") or "")
-            or str(props.get("Name") or "")
-        ).strip()
+            _clean_prop(bom.get("manufacturer part"))
+            or _clean_prop(props.get("Manufacturer Part"))
+            or _clean_prop(props.get("Name"))
+        )
         comment = (
-            bom.get("comment")
-            or pnp.get("comment")
-            or str(props.get("Name") or "")
-        ).strip()
+            _clean_prop(bom.get("comment"))
+            or _clean_prop(pnp.get("comment"))
+            or _clean_prop(props.get("Name"))
+        )
         value = (
-            bom.get("value")
-            or pnp.get("value")
-            or str(props.get("Value") or "")
-        ).strip()
+            _clean_prop(bom.get("value"))
+            or _clean_prop(pnp.get("value"))
+            or _clean_prop(props.get("Value"))
+        )
         footprint = (
-            pnp.get("footprint")
-            or bom.get("footprint")
-            or str(props.get("Footprint") or "")
-        ).strip()
-        description = str(props.get("Description") or "").strip()
-        supplier_fp = str(props.get("Supplier Footprint") or "").strip()
+            _clean_prop(pnp.get("footprint"))
+            or _clean_prop(bom.get("footprint"))
+            or _clean_prop(props.get("Footprint"))
+        )
+        description = _clean_prop(props.get("Description"))
+        supplier_fp = _clean_prop(props.get("Supplier Footprint"))
 
-        part_class = _normalize_part_class(
-            str(props.get("JLCPCB Part Class") or bom.get("part class") or "")
+        # Never inherit copy-pasted 'Basic Part' class when no LCSC ID is bound
+        part_class = (
+            _normalize_part_class(
+                str(props.get("JLCPCB Part Class") or bom.get("part class") or "")
+            )
+            if lcsc_id
+            else "unknown"
         )
         mount_type = _infer_mount_type(
             footprint=footprint,

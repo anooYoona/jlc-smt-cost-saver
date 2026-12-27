@@ -334,6 +334,82 @@ class TestFourTierOptimizer(unittest.TestCase):
         self.assertTrue(any("参数冲突拦截" in r for r in reds[0].reasons))
         self.assertTrue(any("C25804" in r for r in reds[0].reasons))
 
+    def test_template_placeholders_do_not_merge_distinct_values_and_strip_stale_basic(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from jlc_smt_saver.parsers import load_board_components
+
+        netlist = {
+            "components": {
+                "g1": {
+                    "props": {
+                        "Designator": "R9",
+                        "Value": "1K",
+                        "Name": "={Value}",
+                        "Footprint": "R0603",
+                        "Supplier Part": "",
+                    },
+                    "pinInfoMap": {"1": {"number": "1", "net": "+3V3"}, "2": {"number": "2", "net": "N1"}},
+                },
+                "g2": {
+                    "props": {
+                        "Designator": "R10",
+                        "Value": "33K",
+                        "Name": "={Value}",
+                        "Footprint": "R0603",
+                        "Supplier Part": "",
+                    },
+                    "pinInfoMap": {"1": {"number": "1", "net": "ADC_1"}, "2": {"number": "2", "net": "GND"}},
+                },
+                "g3": {
+                    "props": {
+                        "Designator": "R2",
+                        "Value": "10K",
+                        "Manufacturer Part": "0603WAF470JT5E",
+                        "Footprint": "R0603",
+                        "Supplier Part": "",
+                        "JLCPCB Part Class": "Basic Part",
+                    },
+                    "pinInfoMap": {"1": {"number": "1", "net": "GATE"}, "2": {"number": "2", "net": "GND"}},
+                },
+            }
+        }
+        with tempfile.TemporaryDirectory() as td:
+            nf = Path(td) / "netlist.json"
+            nf.write_text(json.dumps(netlist), encoding="utf-8")
+            comps = load_board_components(netlist_path=nf)
+
+        by_des = {c.designator: c for c in comps}
+        self.assertEqual(by_des["R9"].mpn, "")
+        self.assertEqual(by_des["R10"].mpn, "")
+        self.assertNotEqual(by_des["R9"].bom_key, by_des["R10"].bom_key)
+        # Copy-pasted Basic Part class without LCSC ID MUST be normalized to unknown
+        self.assertEqual(by_des["R2"].part_class, "unknown")
+
+        cat = PartCatalog.load_default()
+        plan = build_optimization_plan(comps, qty=5, catalog=cat)
+        yellows = {tuple(a.designators): a.target_lcsc for a in plan.actions_by_tier("yellow")}
+        self.assertEqual(yellows.get(("R9",)), "C21190")
+        self.assertEqual(yellows.get(("R10",)), "C4216")
+
+    def test_missing_lcsc_led_flags_opposite_polarity_candidates(self) -> None:
+        cat = PartCatalog.load_default()
+        led = ComponentRecord(
+            designator="LED1",
+            lcsc_id="",
+            comment="LED_0805-R",
+            footprint="LED_0805",
+            mount_type="smd",
+            part_class="unknown",
+            pin_names={"1": "C", "2": "A"},
+            pin_nets={"1": "GND", "2": "N1"},
+        )
+        plan = build_optimization_plan([led], qty=5, catalog=cat)
+        reds = plan.actions_by_tier("red")
+        self.assertEqual(len(reds), 1)
+        self.assertTrue(any("极性相反" in r for r in reds[0].reasons))
+
 
 if __name__ == "__main__":
     unittest.main()

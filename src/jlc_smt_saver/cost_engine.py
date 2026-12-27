@@ -11,6 +11,26 @@ from .rules import DEFAULT_RULES, SmtRuleConfig
 _FINE_PKG_RE = re.compile(r"(?:^|[^0-9])(01005|0201)(?:[^0-9]|$)", re.IGNORECASE)
 _PITCH_RE = re.compile(r"(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])", re.IGNORECASE)
 _BGA_RE = re.compile(r"\b(?:BGA|WLCSP|LGA|CSP)\b", re.IGNORECASE)
+_THERMAL_TAB_3PIN_RE = re.compile(r"(?:SOT-?89(?:-3)?|SOT-?223|TO-?252|DPAK)", re.IGNORECASE)
+_EXPOSED_PAD_IC_RE = re.compile(r"(?:ESOP|HSOP|HTSSOP|QFN|DFN)[-_]?(\d+)(?:$|[^0-9])", re.IGNORECASE)
+
+
+def _physical_smd_pad_count(comp: ComponentRecord) -> int:
+    """Return physical PCB solder pad count for JLC SMT pad-fee billing.
+
+    Schematic netlists count logical electrical pins (e.g., 3 pins for SOT-89-3),
+    whereas JLC charges SMT pad fees by physical solder pads (e.g., 3 leads + 1 thermal tab = 4 pads).
+    """
+    pins = max(1, int(comp.pin_count))
+    fp = comp.footprint or ""
+    if pins == 3 and _THERMAL_TAB_3PIN_RE.search(fp):
+        return 4
+    m_ep = _EXPOSED_PAD_IC_RE.search(fp)
+    if m_ep and ("EP" in fp.upper() or fp.upper().startswith(("ESOP", "HSOP", "HTSSOP"))):
+        perimeter = int(m_ep.group(1))
+        if pins == perimeter:
+            return perimeter + 1
+    return pins
 
 
 def _extract_pitch_mm(footprint: str) -> Optional[float]:
@@ -31,6 +51,8 @@ def evaluate_process_and_cost(
     exclude_plugins: bool = False,
     private_lib_keys: Optional[Set[str]] = None,
     assembly_side: str = "both",  # "top_only" | "bottom_only" | "both"
+    board_area_cm2: Optional[float] = None,
+    is_jlceda_design: bool = True,
 ) -> CostBreakdown:
     """Compute exact process blockers and itemized CNY cost breakdown for one mode and side selection."""
     if assembly_side not in ("top_only", "bottom_only", "both"):
@@ -187,7 +209,11 @@ def evaluate_process_and_cost(
 
         if key.upper() in priv:
             extended_types += 1
-            extended_feeder_fee += rules.private_lib_feeder_fee
+            extended_feeder_fee += (
+                rules.private_lib_feeder_fee
+                if mode == "economic"
+                else min(rules.private_lib_feeder_fee, rules.standard_extended_feeder_fee)
+            )
         elif rep.part_class == "basic":
             basic_types += 1
             basic_feeder_fee += (
@@ -221,13 +247,28 @@ def evaluate_process_and_cost(
         if rep.unit_price_cny is not None:
             component_cost += rep.unit_price_cny * len(group) * qty
 
-    total_smd_joints = sum(c.pin_count for c in active_comps if c.mount_type != "plugin")
+    total_smd_joints = sum(
+        _physical_smd_pad_count(c) for c in active_comps if c.mount_type != "plugin"
+    )
     total_plugin_joints = sum(c.pin_count for c in plugins)
+
+    # Official domestic JLC SMT large-area JLCEDA discount:
+    # Requires BOTH JLCEDA design AND total PCB order area > 1.0 m^2 -> 0.005 CNY / SMD pad
+    total_area_m2 = ((board_area_cm2 or 0.0) * qty) / 10000.0 if board_area_cm2 else 0.0
+    large_area_discount = bool(
+        is_jlceda_design and total_area_m2 > rules.jlceda_large_area_threshold_m2
+    )
 
     if mode == "economic":
         setup_fee = rules.economic_setup_fee
         stencil_fee = rules.economic_stencil_fee
-        joint_cost = total_smd_joints * qty * rules.economic_smd_joint_fee
+        packaging_fee = rules.economic_packaging_fee
+        smd_unit_fee = (
+            rules.jlceda_large_area_smd_joint_fee
+            if large_area_discount
+            else rules.economic_smd_joint_fee
+        )
+        joint_cost = total_smd_joints * qty * smd_unit_fee
         plugin_cost = total_plugin_joints * qty * rules.economic_plugin_joint_fee
     else:
         sides = 2 if is_double_sided else 1
@@ -235,7 +276,13 @@ def evaluate_process_and_cost(
             rules.standard_setup_fee_double if sides == 2 else rules.standard_setup_fee_single
         )
         stencil_fee = rules.standard_stencil_fee_per_side * sides
-        joint_cost = total_smd_joints * qty * rules.standard_smd_joint_fee
+        packaging_fee = rules.standard_packaging_fee
+        smd_unit_fee = (
+            rules.jlceda_large_area_smd_joint_fee
+            if large_area_discount
+            else rules.standard_smd_joint_fee
+        )
+        joint_cost = total_smd_joints * qty * smd_unit_fee
         plugin_cost = total_plugin_joints * qty * rules.standard_plugin_joint_fee
 
     total_cost = round(
@@ -245,7 +292,8 @@ def evaluate_process_and_cost(
         + extended_feeder_fee
         + component_cost
         + joint_cost
-        + plugin_cost,
+        + plugin_cost
+        + packaging_fee,
         2,
     )
 
@@ -269,6 +317,9 @@ def evaluate_process_and_cost(
         smd_bottom_count=len(smd_bot),
         total_smd_joints=total_smd_joints,
         total_plugin_joints=total_plugin_joints,
+        packaging_fee=round(packaging_fee, 2),
+        smd_joint_unit_fee=smd_unit_fee,
+        large_area_joint_discount_applied=large_area_discount,
         assembly_side=assembly_side,
         other_side_manual_count=len(other_side_manual),
         other_side_manual_designators=[c.designator for c in other_side_manual],
@@ -283,6 +334,8 @@ def evaluate_assembly_side_matrix(
     rules: SmtRuleConfig = DEFAULT_RULES,
     dnp_designators: Optional[Set[str]] = None,
     exclude_plugins: bool = False,
+    board_area_cm2: Optional[float] = None,
+    is_jlceda_design: bool = True,
 ) -> Dict[str, Dict[str, Any]]:
     """Evaluate JLC's 3 native assembly-side choices without altering the author's PCB layout:
     - top_only    (只贴顶层)
@@ -299,6 +352,8 @@ def evaluate_assembly_side_matrix(
             dnp_designators=dnp_designators,
             exclude_plugins=exclude_plugins,
             assembly_side=side,
+            board_area_cm2=board_area_cm2,
+            is_jlceda_design=is_jlceda_design,
         )
         std = evaluate_process_and_cost(
             components,
@@ -308,6 +363,8 @@ def evaluate_assembly_side_matrix(
             dnp_designators=dnp_designators,
             exclude_plugins=exclude_plugins,
             assembly_side=side,
+            board_area_cm2=board_area_cm2,
+            is_jlceda_design=is_jlceda_design,
         )
         best_mode, best_total = choose_optimal_mode(econ, std)
         best_cb = econ if best_mode == "economic" else std
@@ -335,11 +392,19 @@ def build_what_if_scenarios(
     components: List[ComponentRecord],
     qty: int = 5,
     rules: SmtRuleConfig = DEFAULT_RULES,
+    board_area_cm2: Optional[float] = None,
+    is_jlceda_design: bool = True,
 ) -> List[OptimizationScenario]:
     """Compare baseline, Blue-tier plugin DNP trim, and Green-tier passive basic-lib potential."""
     # Scenario 1: As-is baseline
-    base_e = evaluate_process_and_cost(components, qty=qty, mode="economic", rules=rules)
-    base_s = evaluate_process_and_cost(components, qty=qty, mode="standard", rules=rules)
+    base_e = evaluate_process_and_cost(
+        components, qty=qty, mode="economic", rules=rules,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
+    )
+    base_s = evaluate_process_and_cost(
+        components, qty=qty, mode="standard", rules=rules,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
+    )
     base_mode, base_total = choose_optimal_mode(base_e, base_s)
 
     scenarios = [
@@ -356,10 +421,12 @@ def build_what_if_scenarios(
 
     # Scenario 2: Blue-tier plugin hand-solder trim (DNP all through-hole parts)
     dnp_e = evaluate_process_and_cost(
-        components, qty=qty, mode="economic", rules=rules, exclude_plugins=True
+        components, qty=qty, mode="economic", rules=rules, exclude_plugins=True,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
     )
     dnp_s = evaluate_process_and_cost(
-        components, qty=qty, mode="standard", rules=rules, exclude_plugins=True
+        components, qty=qty, mode="standard", rules=rules, exclude_plugins=True,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
     )
     dnp_mode, dnp_total = choose_optimal_mode(dnp_e, dnp_s)
     scenarios.append(
@@ -383,10 +450,12 @@ def build_what_if_scenarios(
         else:
             simulated_green.append(c)
     opt_e = evaluate_process_and_cost(
-        simulated_green, qty=qty, mode="economic", rules=rules, exclude_plugins=True
+        simulated_green, qty=qty, mode="economic", rules=rules, exclude_plugins=True,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
     )
     opt_s = evaluate_process_and_cost(
-        simulated_green, qty=qty, mode="standard", rules=rules, exclude_plugins=True
+        simulated_green, qty=qty, mode="standard", rules=rules, exclude_plugins=True,
+        board_area_cm2=board_area_cm2, is_jlceda_design=is_jlceda_design,
     )
     opt_mode, opt_total = choose_optimal_mode(opt_e, opt_s)
     scenarios.append(
@@ -409,15 +478,29 @@ def simulate_quantities(
     qtys: Iterable[int],
     rules: SmtRuleConfig = DEFAULT_RULES,
     exclude_plugins: bool = False,
+    board_area_cm2: Optional[float] = None,
+    is_jlceda_design: bool = True,
 ) -> List[Dict[str, object]]:
     """Simulate Economic vs Standard crossover across multiple board quantities."""
     rows: List[Dict[str, object]] = []
     for q in qtys:
         econ = evaluate_process_and_cost(
-            components, qty=q, mode="economic", rules=rules, exclude_plugins=exclude_plugins
+            components,
+            qty=q,
+            mode="economic",
+            rules=rules,
+            exclude_plugins=exclude_plugins,
+            board_area_cm2=board_area_cm2,
+            is_jlceda_design=is_jlceda_design,
         )
         std = evaluate_process_and_cost(
-            components, qty=q, mode="standard", rules=rules, exclude_plugins=exclude_plugins
+            components,
+            qty=q,
+            mode="standard",
+            rules=rules,
+            exclude_plugins=exclude_plugins,
+            board_area_cm2=board_area_cm2,
+            is_jlceda_design=is_jlceda_design,
         )
         rec_mode, rec_total = choose_optimal_mode(econ, std)
         rows.append(
@@ -428,6 +511,8 @@ def simulate_quantities(
                 "standard_total_cny": std.total_cost,
                 "recommended_mode": rec_mode,
                 "recommended_total_cny": rec_total,
+                "smd_joint_unit_fee_cny": econ.smd_joint_unit_fee,
+                "large_area_joint_discount": econ.large_area_joint_discount_applied,
                 "extended_types": econ.extended_types + econ.unknown_types,
                 "basic_types": econ.basic_types,
             }

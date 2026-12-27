@@ -44,7 +44,7 @@ class ComponentRecord:
         """Stable grouping key for unique feeder slot counting."""
         if self.lcsc_id:
             return self.lcsc_id.upper()
-        return f"NO_LCSC::{self.mpn or self.comment or self.value}::{self.footprint}"
+        return f"NO_LCSC::{self.value or self.comment}::{self.mpn}::{self.footprint}"
 
     @property
     def is_passive_smd(self) -> bool:
@@ -146,6 +146,9 @@ class CostBreakdown:
     smd_bottom_count: int
     total_smd_joints: int
     total_plugin_joints: int
+    packaging_fee: float = 0.0
+    smd_joint_unit_fee: float = 0.01
+    large_area_joint_discount_applied: bool = False
     assembly_side: str = "both"  # "top_only" | "bottom_only" | "both"
     other_side_manual_count: int = 0
     other_side_manual_designators: List[str] = field(default_factory=list)
@@ -161,7 +164,8 @@ class CostBreakdown:
             + self.basic_feeder_fee
             + self.extended_feeder_fee
             + self.joint_cost
-            + self.plugin_cost,
+            + self.plugin_cost
+            + self.packaging_fee,
             2,
         )
 

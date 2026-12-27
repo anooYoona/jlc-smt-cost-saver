@@ -175,6 +175,8 @@ def build_optimization_plan(
     catalog: Optional[PartCatalog] = None,
     live_client: Optional[JlcpcbSmtClient] = None,
     allow_plugin_dnp: bool = True,
+    board_area_cm2: Optional[float] = None,
+    is_jlceda_design: bool = True,
 ) -> OptimizationPlan:
     """Run enrichment, circuit redline extraction, 4-tier BOM-group matching, and cost closure."""
     cat_db = catalog or PartCatalog.load_default()
@@ -185,8 +187,22 @@ def build_optimization_plan(
     sensitivities: Dict[str, NetSensitivity] = analyze_circuit_context(working)
 
     # Baseline cost
-    base_e = evaluate_process_and_cost(working, qty=qty, mode="economic", rules=rules)
-    base_s = evaluate_process_and_cost(working, qty=qty, mode="standard", rules=rules)
+    base_e = evaluate_process_and_cost(
+        working,
+        qty=qty,
+        mode="economic",
+        rules=rules,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    base_s = evaluate_process_and_cost(
+        working,
+        qty=qty,
+        mode="standard",
+        rules=rules,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
     base_mode, base_total = choose_optimal_mode(base_e, base_s)
 
     # Group BOM components atomically by bom_key (feeder fees are charged per unique BOM type!)
@@ -363,9 +379,23 @@ def build_optimization_plan(
                         if e.category == "LED" and e.part_class == "basic" and e.package_norm == pkg_norm
                     ]
                     if led_cands:
-                        opts = ", ".join(f"{e.lcsc_id}({e.mpn})" for e in led_cands[:3])
+                        pin_note = ""
+                        if rep.pin_names:
+                            orig_p1 = rep.pin_names.get("1", "").upper()
+                            orig_p2 = rep.pin_names.get("2", "").upper()
+                            pin_note = f"（原封装极性 Pin1={orig_p1 or '?'}, Pin2={orig_p2 or '?'}；选型时须核对极性，避免反焊）"
+                        opts_list = []
+                        for e in led_cands[:3]:
+                            p_tag = ""
+                            if rep.pin_names and e.pin_names:
+                                orig_c1 = "A" if rep.pin_names.get("1", "").upper() in ("A", "ANODE", "+") else "K"
+                                cand_c1 = "A" if e.pin_names.get("1", "").upper() in ("A", "ANODE", "+") else "K"
+                                if orig_c1 != cand_c1:
+                                    p_tag = "[极性相反!]"
+                            opts_list.append(f"{e.lcsc_id}({e.mpn}{p_tag})")
+                        opts = ", ".join(opts_list)
                         reasons_missing.append(
-                            f"缺失 C 编号且未标明发光颜色；可选 {pkg_norm} 基础库候选：{opts}（请 AI/用户确认颜色与极性后绑定）"
+                            f"缺失 C 编号且未标明发光颜色；可选 {pkg_norm} 基础库候选：{opts}{pin_note}"
                         )
                     else:
                         reasons_missing.append("Missing LCSC part number and LED color; bind verified part or mark DNP")
@@ -560,19 +590,71 @@ def build_optimization_plan(
 
     # Recompute exact cost breakdowns for Conservative (Green+Blue) and Full (Green+Yellow+Blue)
     cons_comps, cons_dnp = _apply_actions_to_components(working, actions, {"green", "blue"}, cat_db)
-    cons_e = evaluate_process_and_cost(cons_comps, qty=qty, mode="economic", rules=rules, dnp_designators=cons_dnp)
-    cons_s = evaluate_process_and_cost(cons_comps, qty=qty, mode="standard", rules=rules, dnp_designators=cons_dnp)
+    cons_e = evaluate_process_and_cost(
+        cons_comps,
+        qty=qty,
+        mode="economic",
+        rules=rules,
+        dnp_designators=cons_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    cons_s = evaluate_process_and_cost(
+        cons_comps,
+        qty=qty,
+        mode="standard",
+        rules=rules,
+        dnp_designators=cons_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
     cons_mode, cons_total = choose_optimal_mode(cons_e, cons_s)
 
     full_comps, full_dnp = _apply_actions_to_components(working, actions, {"green", "yellow", "blue"}, cat_db)
-    full_e = evaluate_process_and_cost(full_comps, qty=qty, mode="economic", rules=rules, dnp_designators=full_dnp)
-    full_s = evaluate_process_and_cost(full_comps, qty=qty, mode="standard", rules=rules, dnp_designators=full_dnp)
+    full_e = evaluate_process_and_cost(
+        full_comps,
+        qty=qty,
+        mode="economic",
+        rules=rules,
+        dnp_designators=full_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    full_s = evaluate_process_and_cost(
+        full_comps,
+        qty=qty,
+        mode="standard",
+        rules=rules,
+        dnp_designators=full_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
     full_mode, full_total = choose_optimal_mode(full_e, full_s)
 
     # Evaluate all 3 native JLC assembly-side options (只贴顶层 / 只贴底层 / 顶层+底层全贴) without altering PCB layout
-    base_side_m = evaluate_assembly_side_matrix(working, qty=qty, rules=rules)
-    cons_side_m = evaluate_assembly_side_matrix(cons_comps, qty=qty, rules=rules, dnp_designators=cons_dnp)
-    full_side_m = evaluate_assembly_side_matrix(full_comps, qty=qty, rules=rules, dnp_designators=full_dnp)
+    base_side_m = evaluate_assembly_side_matrix(
+        working,
+        qty=qty,
+        rules=rules,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    cons_side_m = evaluate_assembly_side_matrix(
+        cons_comps,
+        qty=qty,
+        rules=rules,
+        dnp_designators=cons_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    full_side_m = evaluate_assembly_side_matrix(
+        full_comps,
+        qty=qty,
+        rules=rules,
+        dnp_designators=full_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
     side_labels = {
         "top_only": "只贴顶层",
         "bottom_only": "只贴底层",

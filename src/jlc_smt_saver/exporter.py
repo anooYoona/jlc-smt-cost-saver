@@ -66,12 +66,13 @@ def _write_jlc_pnp_csv(
 
 def _fmt_breakdown_row(label: str, cb: CostBreakdown) -> str:
     ext_total = cb.extended_types + cb.unknown_types
+    pack_note = f" + 包¥{cb.packaging_fee:.2f}" if cb.packaging_fee > 0 else ""
     return (
         f"| {label} | `{cb.mode}` ({'可用' if cb.eligible else '不可用'}) | "
         f"{cb.basic_types + ext_total} ({cb.basic_types} / {ext_total} / {cb.plugin_types}) | "
         f"¥{cb.setup_fee:.2f} | ¥{cb.stencil_fee:.2f} | "
         f"¥{cb.basic_feeder_fee + cb.extended_feeder_fee:.2f} | "
-        f"¥{cb.joint_cost + cb.plugin_cost:.2f} | "
+        f"¥{cb.joint_cost + cb.plugin_cost:.2f}{pack_note} | "
         f"**¥{cb.processing_fee:.2f}** | ¥{cb.component_cost:.2f} | **¥{cb.total_cost:.2f}** |"
     )
 
