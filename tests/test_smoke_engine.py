@@ -280,6 +280,98 @@ class TestCostEngine(unittest.TestCase):
             by_name["plugin_dnp"].savings_vs_baseline,
         )
 
+    def test_calibrated_processing_fees_match_official_jlc_pdfs_to_the_fen(self) -> None:
+        # Exact E1 Mini V1.3Y_K optimized SMD BOM (7 Basic types + 4 Extended types, 5 PCS):
+        # Top: 32 parts (69 logical pins + 1 SOT-89-3 thermal tab = 70 physical pads)
+        # Bottom: 8 parts (LED2..5 + R12..15 = 16 physical pads; total = 86 pads)
+        comps = []
+        for i in (1, 2, 3, 4, 6, 8, 9):
+            comps.append(ComponentRecord(designator=f"C{i}", lcsc_id="C14663", footprint="C0603", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        for i in (5, 7):
+            comps.append(ComponentRecord(designator=f"C{i}", lcsc_id="C45783", footprint="C0805", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        for i in (10, 11):
+            comps.append(ComponentRecord(designator=f"C{i}", lcsc_id="C335982", footprint="CAP-SMD_BD6.3", mount_type="smd", part_class="extended", side="top", pin_count=2))
+        for i in (1, 2, 3, 4):
+            comps.append(ComponentRecord(designator=f"D{i}", lcsc_id="C8598", footprint="SOD-123", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        comps.append(ComponentRecord(designator="LED1", lcsc_id="C94868", footprint="LED_0805", mount_type="smd", part_class="extended", side="top", pin_count=2))
+        for i in (2, 3, 4, 5):
+            comps.append(ComponentRecord(designator=f"LED{i}", lcsc_id="C94868", footprint="LED_0805", mount_type="smd", part_class="extended", side="bottom", pin_count=2))
+        for i in (1, 2, 3, 4):
+            comps.append(ComponentRecord(designator=f"Q{i}", lcsc_id="C479060", footprint="SOT-23-3", mount_type="smd", part_class="extended", side="top", pin_count=3))
+        for i in (1, 3, 5, 7):
+            comps.append(ComponentRecord(designator=f"R{i}", lcsc_id="C23182", footprint="R0603", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        for i in (2, 4, 6, 8, 11):
+            comps.append(ComponentRecord(designator=f"R{i}", lcsc_id="C25804", footprint="R0603", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        comps.append(ComponentRecord(designator="R9", lcsc_id="C21190", footprint="R0603", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        for i in (12, 13, 14, 15):
+            comps.append(ComponentRecord(designator=f"R{i}", lcsc_id="C21190", footprint="R0603", mount_type="smd", part_class="basic", side="bottom", pin_count=2))
+        comps.append(ComponentRecord(designator="R10", lcsc_id="C4216", footprint="R0603", mount_type="smd", part_class="basic", side="top", pin_count=2))
+        # U1 SOT-89-3 has 3 schematic pins + 1 physical thermal tab pad = 4 pads!
+        comps.append(ComponentRecord(designator="U1", lcsc_id="C236721", footprint="SOT-89-3_L4.5-W2.5", mount_type="smd", part_class="extended", side="top", pin_count=3))
+
+        # 1) Top-Only Economic (official PDF processing fee = 50 + 0 + 80 + 3.50 = ¥133.50)
+        top_eco = evaluate_process_and_cost(comps, qty=5, mode="economic", assembly_side="top_only")
+        self.assertEqual(top_eco.total_smd_joints, 70)
+        self.assertEqual(top_eco.joint_cost, 3.50)
+        self.assertEqual(top_eco.extended_feeder_fee, 80.00)
+        self.assertEqual(top_eco.processing_fee, 133.50)
+
+        # 2) Top-Only Standard (official PDF processing fee = 150 + 50 + 88 + 3.50 + 3.23 = ¥294.73)
+        top_std = evaluate_process_and_cost(comps, qty=5, mode="standard", assembly_side="top_only")
+        self.assertEqual(top_std.stencil_fee, 50.00)
+        self.assertEqual(top_std.packaging_fee, 3.23)
+        self.assertEqual(top_std.joint_cost, 3.50)
+        self.assertEqual(top_std.processing_fee, 294.73)
+
+        # 3) Double-Side Standard (official PDF processing fee = 300 + 100 + 88 + 4.30 + 3.23 = ¥495.53)
+        both_std = evaluate_process_and_cost(comps, qty=5, mode="standard", assembly_side="both")
+        self.assertEqual(both_std.total_smd_joints, 86)
+        self.assertEqual(both_std.stencil_fee, 100.00)
+        self.assertEqual(both_std.joint_cost, 4.30)
+        self.assertEqual(both_std.processing_fee, 495.53)
+
+    def test_jlceda_large_area_smd_joint_discount_rule(self) -> None:
+        from jlc_smt_saver.rules import SmtRuleConfig
+        rules_json = Path(__file__).resolve().parents[1] / "src" / "jlc_smt_saver" / "data" / "rules_cn_calibrated.json"
+        rules = SmtRuleConfig.from_json_file(rules_json)
+        self.assertTrue(rules.calibrated)
+        self.assertEqual(rules.standard_stencil_fee_per_side, 50.0)
+
+        comps = [
+            ComponentRecord(designator="R1", lcsc_id="C25804", footprint="R0603", mount_type="smd", part_class="basic", side="top", pin_count=2),
+        ]
+        # 100 cm^2 * 5 pcs = 0.05 m^2 <= 1.0 m^2 -> regular 0.01/pad
+        small = evaluate_process_and_cost(comps, qty=5, mode="economic", rules=rules, board_area_cm2=100.0, is_jlceda_design=True)
+        self.assertFalse(small.large_area_joint_discount_applied)
+        self.assertEqual(small.smd_joint_unit_fee, 0.01)
+
+        # 100 cm^2 * 101 pcs = 1.01 m^2 > 1.0 m^2 AND JLCEDA design -> half-price 0.005/pad!
+        large_eda = evaluate_process_and_cost(comps, qty=101, mode="economic", rules=rules, board_area_cm2=100.0, is_jlceda_design=True)
+        self.assertTrue(large_eda.large_area_joint_discount_applied)
+        self.assertEqual(large_eda.smd_joint_unit_fee, 0.005)
+        self.assertEqual(large_eda.joint_cost, round(2 * 101 * 0.005, 2))
+
+        # Same >1 m^2 area but NOT JLCEDA design -> stays 0.01/pad!
+        large_other = evaluate_process_and_cost(comps, qty=101, mode="economic", rules=rules, board_area_cm2=100.0, is_jlceda_design=False)
+        self.assertFalse(large_other.large_area_joint_discount_applied)
+        self.assertEqual(large_other.smd_joint_unit_fee, 0.01)
+
+    def test_cli_enforces_minimum_qty_two(self) -> None:
+        import contextlib
+        import io
+        from jlc_smt_saver.cli import build_parser
+
+        parser = build_parser()
+        # qty=2 is allowed (minimum JLC domestic SMT assembly quantity)
+        ns = parser.parse_args(["optimize", "--bom", "dummy.csv", "--qty", "2"])
+        self.assertEqual(ns.qty, 2)
+
+        # qty=1 or qty=0 must be rejected cleanly by argparse
+        for bad in ("1", "0", "-5"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                parser.parse_args(["optimize", "--bom", "dummy.csv", "--qty", bad])
+            self.assertNotEqual(ctx.exception.code, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

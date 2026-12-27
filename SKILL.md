@@ -33,11 +33,14 @@ Your mission is to slash real-world JLC SMT assembly cost (engineering fee, sten
   - Example B: A lone debug/power indicator LED or decoupling capacitor placed on the bottom of an enclosed controller board where front visibility is equally good or better → with `space_available: true`, recommend moving it to Top to unlock single-sided Economic SMT.
 - **REDLINE 7 — Smart Missing-LCSC Auto-Selection with Conflict Guard**: When a component has no LCSC ID (`NO_LCSC`), automatically select a verified high-stock Basic Part (`bind_basic`, Yellow confirm) whenever value + package are unambiguous and pass rail/tolerance redlines. If `Value` conflicts with a leftover copy-pasted `MPN` (e.g., `Value='10K'` vs `MPN='0603WAF470JT5E'` [47Ω]) or key attributes like LED color are missing, flag `RED` and ask/reason from schematic context before binding.
 
-## Standard 5-Step Workflow
+## Standard 5-Step Workflow (CLI or MCP Tools)
+
+> **Dual Invocation**: If the host has mounted the `jlc-smt-cost-saver` MCP server (`uv run jlc-smt-saver mcp`), prefer calling the MCP tools directly (`jlc_smt_analyze_board`, `jlc_smt_optimize_bom`, `jlc_smt_inspect_topology`, `jlc_smt_check_flip_space`, `jlc_smt_simulate_quantities`, `jlc_smt_lookup_basic_parts`, `jlc_smt_apply_writeback`); otherwise run the equivalent `uv run jlc-smt-saver ...` CLI commands.
 
 1. **Collect Constraints & Baseline**:
-   - Confirm target quantity (`qty`, default `5`), process preference (`economic` vs `auto`), and whether through-hole/bulky parts may be moved to hand-solder (`DNP`).
-   - Run `PYTHONPATH=src python3 -m jlc_smt_saver analyze --bom <bom> --pnp <pnp> --netlist <netlist> --qty <qty>`.
+   - Confirm target quantity (`qty`, minimum `2`, default `5`), process preference (`economic` vs `auto`), and whether through-hole/bulky parts may be moved to hand-solder (`DNP`).
+   - Call `jlc_smt_optimize_bom` (or run `uv run jlc-smt-saver optimize --project <eprj3> --qty <qty>`).
+   - For any `Value/MPN` conflict or missing-LCSC part, call `jlc_smt_inspect_topology` to inspect its 2-hop netlist neighborhood before selecting a Basic Part via `jlc_smt_lookup_basic_parts`.
 2. **Diagnose Process Eligibility & Cost Drivers**:
    - Report current estimated total cost under `Economic` vs `Standard`, highlighting every blocker (`DOUBLE_SIDE`, `0201`, `STOCK_ZERO`, `MISSING_LCSC`) and top feeder-fee drivers.
    - If the user asks about batch scaling, run `simulate --qtys 5,20,50,100` to show where the cost-optimal strategy flips.

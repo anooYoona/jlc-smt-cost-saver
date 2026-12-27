@@ -10,17 +10,30 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .agent import run_smt_agent
 from .catalog import JlcpcbSmtClient, LcedaCliDeviceProbe, PartCatalog
 from .context_analyzer import analyze_circuit_context
 from .cost_engine import build_what_if_scenarios, simulate_quantities
 from .eda_extract import extract_project_boards
 from .eda_writeback import apply_plan_to_eprj3
 from .exporter import export_checkout_verification_pack
+from .llm_providers import LLMClient, PROVIDER_PRESETS, list_provider_statuses
+from .mcp_server import build_host_mcp_config, serve_stdio
 from .models import ComponentRecord, CostBreakdown
 from .optimizer import build_optimization_plan
 from .parsers import load_board_components
 from .pcb_flip import analyze_flip_feasibility
 from .rules import DEFAULT_RULES, SmtRuleConfig
+
+
+def _min_qty_type(raw: str) -> int:
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"片数必须为整数，收到: {raw!r}") from exc
+    if val < 2:
+        raise argparse.ArgumentTypeError("嘉立创 SMT 最低支持 2 片起贴，--qty 不能低于 2")
+    return val
 
 
 def _load_rules(rules_path: Optional[str]) -> SmtRuleConfig:
@@ -60,12 +73,14 @@ def _load_components_from_args(args: argparse.Namespace) -> Tuple[List[Component
 
 def _fmt_cost_split(cb: CostBreakdown) -> str:
     ext_all = cb.extended_types + cb.unknown_types
+    pack_str = f"+包¥{cb.packaging_fee:.2f}" if cb.packaging_fee > 0 else ""
+    disc_str = " [EDA>1㎡半价焊点0.005]" if cb.large_area_joint_discount_applied else ""
     return (
         f"总计 ¥{cb.total_cost:7.2f} "
         f"[SMT加工费 ¥{cb.processing_fee:6.2f} (工¥{cb.setup_fee:g}+钢¥{cb.stencil_fee:g}"
-        f"+换¥{cb.basic_feeder_fee + cb.extended_feeder_fee:g}+焊¥{cb.joint_cost + cb.plugin_cost:.2f}) "
+        f"+换¥{cb.basic_feeder_fee + cb.extended_feeder_fee:g}+焊¥{cb.joint_cost + cb.plugin_cost:.2f}{pack_str}) "
         f"+ 元器件 ¥{cb.component_cost:6.2f}] "
-        f"| 料种 {cb.basic_types + ext_all}(基础{cb.basic_types}/扩展{ext_all}/插件{cb.plugin_types})"
+        f"| 料种 {cb.basic_types + ext_all}(基础{cb.basic_types}/扩展{ext_all}/插件{cb.plugin_types}){disc_str}"
     )
 
 
@@ -85,7 +100,13 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     )
     catalog.enrich_components(comps, live_client=live_client)
     sensitivities = analyze_circuit_context(comps)
-    scenarios = build_what_if_scenarios(comps, qty=args.qty, rules=rules)
+    scenarios = build_what_if_scenarios(
+        comps,
+        qty=args.qty,
+        rules=rules,
+        board_area_cm2=args.board_area_cm2,
+        is_jlceda_design=not args.non_jlceda,
+    )
 
     protected = [s for s in sensitivities.values() if s.is_protected]
     payload: Dict[str, Any] = {
@@ -142,6 +163,8 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         catalog=catalog,
         live_client=live_client,
         allow_plugin_dnp=not args.no_plugin_dnp,
+        board_area_cm2=args.board_area_cm2,
+        is_jlceda_design=not args.non_jlceda,
     )
 
     payload = asdict(plan)
@@ -239,6 +262,8 @@ def _cmd_export_order(args: argparse.Namespace) -> int:
         catalog=catalog,
         live_client=live_client,
         allow_plugin_dnp="blue" in tiers,
+        board_area_cm2=args.board_area_cm2,
+        is_jlceda_design=not args.non_jlceda,
     )
     res = export_checkout_verification_pack(
         components=comps,
@@ -278,17 +303,26 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
     )
     catalog.enrich_components(comps, live_client=live_client)
     qtys = [int(x.strip()) for x in args.qtys.split(",") if x.strip()]
+    if not qtys or any(q < 2 for q in qtys):
+        print("Error: 嘉立创 SMT 最低支持 2 片起贴，--qtys 中的每一项都必须 >= 2", file=sys.stderr)
+        return 2
     rows = simulate_quantities(
-        comps, qtys=qtys, rules=rules, exclude_plugins=args.exclude_plugins
+        comps,
+        qtys=qtys,
+        rules=rules,
+        exclude_plugins=args.exclude_plugins,
+        board_area_cm2=args.board_area_cm2,
+        is_jlceda_design=not args.non_jlceda,
     )
     if args.json:
         print(json.dumps({"board": label, "rule_version": rules.rule_version, "simulations": rows}, ensure_ascii=False, indent=2))
         return 0
     print(f"=== 打样片数动态最优求解 · {label} ({rules.rule_version}, exclude_plugins={args.exclude_plugins}) ===")
     for r in rows:
+        disc = " [EDA>1㎡焊点0.005]" if r.get("large_area_joint_discount") else ""
         print(
             f"Qty={r['qty']:4d} | 经济型(elig={str(r['economic_eligible']):5s}): ¥{r['economic_total_cny']:8.2f} | "
-            f"标准型: ¥{r['standard_total_cny']:8.2f} | 推荐: {r['recommended_mode']:8s} (¥{r['recommended_total_cny']:.2f})"
+            f"标准型: ¥{r['standard_total_cny']:8.2f} | 推荐: {r['recommended_mode']:8s} (¥{r['recommended_total_cny']:.2f}){disc}"
         )
     return 0
 
@@ -361,6 +395,8 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         catalog=catalog,
         live_client=live_client,
         allow_plugin_dnp="blue" in tiers,
+        board_area_cm2=args.board_area_cm2,
+        is_jlceda_design=not args.non_jlceda,
     )
     res = apply_plan_to_eprj3(
         source_project_path=args.project,
@@ -388,6 +424,117 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     if res.after_pnp_path:
         print(f"新导出 PnP    : {res.after_pnp_path}")
     return 0 if res.passed else 1
+
+
+def _cmd_providers(args: argparse.Namespace) -> int:
+    rows = list_provider_statuses()
+    if args.json:
+        print(json.dumps({"providers": rows, "count": len(rows)}, ensure_ascii=False, indent=2))
+        return 0
+    print(f"=== JLC SMT Cost Saver · 支持的全球大模型厂商 ({len(rows)} 家) ===")
+    for r in rows:
+        print(
+            f"  - {r['provider_id']:10s} | {r['vendor_name']:18s} | {r['protocol']:9s} | "
+            f"默认模型: {r['default_model']:24s} | {r['status_label']}"
+        )
+    print("\n提示：也支持通过 --base-url + --api-key + --model 接入 OpenRouter / 硅基流动 / OneAPI / 本机 Ollama。")
+    return 0
+
+
+def _cmd_agent(args: argparse.Namespace) -> int:
+    try:
+        comps, label = _load_components_from_args(args)
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        client = LLMClient(
+            provider_id=args.provider,
+            model=args.model,
+            api_key=args.api_key,
+            base_url=args.base_url,
+            protocol=args.protocol,
+            timeout_sec=args.timeout,
+        )
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    rules = _load_rules(args.rules)
+    catalog = PartCatalog.load_default(args.snapshot)
+    live_client = (
+        JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json"))
+        if args.online
+        else None
+    )
+
+    try:
+        res = run_smt_agent(
+            components=comps,
+            llm_client=client,
+            user_prompt=args.prompt,
+            board_label=label,
+            qty=args.qty,
+            rules=rules,
+            catalog=catalog,
+            live_client=live_client,
+            epcb2_path=args.epcb2,
+            board_area_cm2=args.board_area_cm2,
+            is_jlceda_design=not args.non_jlceda,
+            max_turns=args.max_turns,
+        )
+    except Exception as exc:
+        print(f"Agent execution error: {exc}", file=sys.stderr)
+        return 1
+
+    payload = asdict(res)
+    if args.save_trace:
+        out_p = Path(args.save_trace)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0 if res.audit.passed else 1
+
+    print(f"=== JLC SMT AI Agent 研判报告 · {res.board_label} ===")
+    print(
+        f"模型厂商 : {res.vendor_name} ({res.provider_id}) | 模型: {res.model} | "
+        f"轮次: {res.turns_used} | 耗时: {res.total_latency_ms}ms | Tokens: {res.total_tokens}"
+    )
+    print(f"工具调用轨迹 ({len(res.tool_trace)} 次):")
+    for t in res.tool_trace:
+        print(f"  [Turn {t.turn}] {t.tool_name}({json.dumps(t.arguments, ensure_ascii=False)}) -> {t.result_summary}")
+    if res.decision:
+        d = res.decision
+        print("\n[AI 最终决策]")
+        print(
+            f"  推荐贴片层 : {d.get('recommended_assembly_side')} | "
+            f"推荐档位: {d.get('recommended_mode')} | "
+            f"建议应用分级: {d.get('apply_tiers')}"
+        )
+        if d.get("manual_bindings"):
+            print("  AI 网表研判补绑:")
+            for mb in d["manual_bindings"]:
+                print(f"    - {','.join(mb.get('designators', []))} -> {mb.get('lcsc_id')} ({mb.get('reason')})")
+        if d.get("blocked_redline_designators"):
+            print(f"  红线拦截保护: {', '.join(d['blocked_redline_designators'])}")
+        if d.get("flip_recommendation"):
+            print(f"  背面翻面研判: {d['flip_recommendation']}")
+        if d.get("engineering_summary"):
+            print(f"\n[工程师总结]\n{d['engineering_summary']}")
+    print(f"\n[确定性防幻觉与红线审计] passed={res.audit.passed}")
+    for iss in res.audit.issues:
+        print(f"  - [AUDIT FAIL] {iss}")
+    return 0 if res.audit.passed else 1
+
+
+def _cmd_mcp(args: argparse.Namespace) -> int:
+    if args.print_config:
+        print(json.dumps(build_host_mcp_config(), ensure_ascii=False, indent=2))
+        return 0
+    return serve_stdio()
 
 
 def _cmd_rules_info(args: argparse.Namespace) -> int:
@@ -418,24 +565,26 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--netlist", help="Path to EasyEDA Pro netlist.json")
         p.add_argument("--rules", help="Optional custom JSON rule calibration file")
         p.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
+        p.add_argument("--board-area-cm2", type=float, default=None, help="Single-board PCB area in cm^2 (enables JLCEDA >1m^2 0.005 CNY/pad discount)")
+        p.add_argument("--non-jlceda", action="store_true", help="Disable JLCEDA-design large-area 0.005 CNY/pad discount")
         p.add_argument("--online", action="store_true", help="Refresh stock & prices via live JLCPCB SMT API")
         p.add_argument("--json", action="store_true", help="Output structured JSON")
         if name == "analyze":
-            p.add_argument("--qty", type=int, default=5, help="Board assembly quantity (default: 5)")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
             p.set_defaults(func=_cmd_analyze)
         elif name == "optimize":
-            p.add_argument("--qty", type=int, default=5, help="Board assembly quantity (default: 5)")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
             p.add_argument("--no-plugin-dnp", action="store_true", help="Keep through-hole plugins in SMT BOM")
             p.add_argument("--export-plan", help="Export structured optimization plan JSON for M2 writeback")
             p.set_defaults(func=_cmd_optimize)
         elif name == "export-order":
-            p.add_argument("--qty", type=int, default=5, help="Board assembly quantity (default: 5)")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
             p.add_argument("--tiers", default="green,yellow,blue", help="Comma-separated tiers to apply (default: green,yellow,blue)")
             p.add_argument("--gerber", help="Optional Gerber zip path to copy into before/ and after/")
             p.add_argument("--out", required=True, help="Output directory for before/ and after/ verification packs")
             p.set_defaults(func=_cmd_export_order)
         else:
-            p.add_argument("--qtys", default="5,20,50,100", help="Comma-separated board quantities")
+            p.add_argument("--qtys", default="2,5,20,50,100", help="Comma-separated board quantities (each >= 2)")
             p.add_argument("--exclude-plugins", action="store_true", help="Exclude through-hole/plugin parts (hand-solder DNP)")
             p.set_defaults(func=_cmd_simulate)
 
@@ -459,12 +608,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--rules", help="Optional custom JSON rule calibration file")
     p_apply.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
     p_apply.add_argument("--online", action="store_true")
-    p_apply.add_argument("--qty", type=int, default=5)
+    p_apply.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
     p_apply.add_argument("--tiers", default="green,yellow,blue", help="Tiers to write back (default: green,yellow,blue)")
     p_apply.add_argument("--out-project", help="Clone .eprj3 to this directory before applying (preserves original)")
     p_apply.add_argument("--artifacts-dir", help="Directory for ECO report, BOM_after.csv, and PnP_after.csv")
     p_apply.add_argument("--json", action="store_true")
     p_apply.set_defaults(func=_cmd_apply)
+
+    p_agent = sub.add_parser("agent", help="Run Tool-Calling AI Agent across 11 global LLM providers")
+    p_agent.add_argument("--provider", required=True, help=f"LLM provider ID ({', '.join(PROVIDER_PRESETS.keys())}, or custom)")
+    p_agent.add_argument("--model", help="Override default model name/version for the chosen provider")
+    p_agent.add_argument("--api-key", help="Explicit API key (otherwise read from provider environment variable)")
+    p_agent.add_argument("--base-url", help="Override API endpoint URL (e.g. OpenRouter / SiliconFlow / local Ollama)")
+    p_agent.add_argument("--protocol", choices=["openai", "anthropic", "gemini"], help="Override wire protocol")
+    p_agent.add_argument("--prompt", default="请全面体检本工程的 SMT 成本与安全红线，按最省钱且绝对不烧板的原则给出可执行建议，并研判所有冲突项与背面贴片方案。", help="Natural-language user engineering constraints")
+    p_agent.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3)")
+    p_agent.add_argument("--board-index", type=int, default=0)
+    p_agent.add_argument("--bom", help="Path to EasyEDA Pro BOM CSV/TSV")
+    p_agent.add_argument("--pnp", help="Path to EasyEDA Pro PnP CSV/TSV")
+    p_agent.add_argument("--netlist", help="Path to EasyEDA Pro netlist.json")
+    p_agent.add_argument("--epcb2", help="Optional .epcb2 path for exact Courtyard flip check")
+    p_agent.add_argument("--rules", help="Optional custom JSON rule calibration file")
+    p_agent.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
+    p_agent.add_argument("--board-area-cm2", type=float, default=None)
+    p_agent.add_argument("--non-jlceda", action="store_true")
+    p_agent.add_argument("--online", action="store_true")
+    p_agent.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
+    p_agent.add_argument("--max-turns", type=int, default=8)
+    p_agent.add_argument("--timeout", type=float, default=90.0)
+    p_agent.add_argument("--save-trace", help="Save full reproducible Agent trace JSON to file")
+    p_agent.add_argument("--json", action="store_true")
+    p_agent.set_defaults(func=_cmd_agent)
+
+    p_prov = sub.add_parser("providers", help="List all 11 built-in global LLM providers and API key status")
+    p_prov.add_argument("--json", action="store_true")
+    p_prov.set_defaults(func=_cmd_providers)
+
+    p_mcp = sub.add_parser("mcp", help="Start zero-dependency stdio MCP server (for Antigravity / Claude Code / Codex / Trae / JLC Agent)")
+    p_mcp.add_argument("--print-config", action="store_true", help="Print ready-to-paste mcpServers JSON config and exit")
+    p_mcp.set_defaults(func=_cmd_mcp)
 
     p_rules = sub.add_parser("rules-info")
     p_rules.add_argument("--rules", help="Optional custom JSON rule calibration file")
