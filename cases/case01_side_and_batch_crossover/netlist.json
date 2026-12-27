@@ -1,0 +1,52 @@
+{
+  "components": {
+    "c1": {
+      "props": {"Designator": "C1", "Value": "1nF", "Supplier Part": "C100040", "Manufacturer Part": "CC0603KRX7R9BB102", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "c2": {
+      "props": {"Designator": "C2", "Value": "1nF", "Supplier Part": "C100040", "Manufacturer Part": "CC0603KRX7R9BB102", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "c3": {
+      "props": {"Designator": "C3", "Value": "100nF", "Supplier Part": "C1591", "Manufacturer Part": "CL10B104KB8NNNC", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "c4": {
+      "props": {"Designator": "C4", "Value": "100nF", "Supplier Part": "C1591", "Manufacturer Part": "CL10B104KB8NNNC", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+5V"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "c5": {
+      "props": {"Designator": "C5", "Value": "100nF", "Supplier Part": "C1591", "Manufacturer Part": "CL10B104KB8NNNC", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "r1": {
+      "props": {"Designator": "R1", "Value": "100kΩ", "Supplier Part": "C2906980", "Manufacturer Part": "FRC0603F1003TS", "FootprintName": "R0603", "Tolerance": "1%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "EN_PULL"}, "2": {"number": "2", "name": "2", "net": "+3V3"}}
+    },
+    "r2": {
+      "props": {"Designator": "R2", "Value": "100kΩ", "Supplier Part": "C2906980", "Manufacturer Part": "FRC0603F1003TS", "FootprintName": "R0603", "Tolerance": "1%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "SW_GATE"}, "2": {"number": "2", "name": "2", "net": "+5V"}}
+    },
+    "r3": {
+      "props": {"Designator": "R3", "Value": "2kΩ", "Supplier Part": "C105576", "Manufacturer Part": "RC0603FR-072KL", "FootprintName": "R0603", "Tolerance": "1%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "I2C_SDA"}, "2": {"number": "2", "name": "2", "net": "+3V3"}}
+    },
+    "r4": {
+      "props": {"Designator": "R4", "Value": "5.1kΩ", "Supplier Part": "C269716", "Manufacturer Part": "RMC06035.1K1%N", "FootprintName": "R0603", "Tolerance": "1%", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "CC1"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "q1": {
+      "props": {"Designator": "Q1", "Name": "AO3401A", "Supplier Part": "C5122001", "Manufacturer Part": "AO3401A", "FootprintName": "SOT-23-3", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "G", "net": "SW_GATE"}, "2": {"number": "2", "name": "S", "net": "+5V"}, "3": {"number": "3", "name": "D", "net": "VOUT_SW"}}
+    },
+    "j1": {
+      "props": {"Designator": "J1", "Name": "KF301-5.0-2P", "Supplier Part": "C474881", "Manufacturer Part": "KF301-5.0-2P", "FootprintName": "CONN-TH_P5.00_KF301-5.0-2P", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+5V"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "j2": {
+      "props": {"Designator": "J2", "Name": "HDR-4P", "Supplier Part": "C2691448", "Manufacturer Part": "PZ254V-11-04P", "FootprintName": "HDR-TH_4P-P2.54-V", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "I2C_SDA"}, "3": {"number": "3", "name": "3", "net": "EN_PULL"}, "4": {"number": "4", "name": "4", "net": "GND"}}
+    }
+  }
+}

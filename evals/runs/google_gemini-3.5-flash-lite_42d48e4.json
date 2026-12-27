@@ -1,0 +1,600 @@
+{
+  "run_at_utc": "2026-12-27T04:41:27Z",
+  "git_commit": "42d48e4",
+  "rule_version": "jlc-cn-calibrated-202612",
+  "mock_mode": false,
+  "provider_id": "google",
+  "vendor_name": "Google",
+  "model": "gemini-3.5-flash-lite",
+  "passed_cases": 3,
+  "total_cases": 3,
+  "all_passed": true,
+  "avg_latency_ms": 20221,
+  "total_tokens": 85146,
+  "error": "",
+  "cases": [
+    {
+      "case_id": "case01_side_and_batch_crossover",
+      "case_title": "单双面贴片层决策、直插手焊与多批量成本拐点",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'optimize_bom_quote', 'simulate_qty_break_even', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:check_flip_space",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'optimize_bom_quote', 'simulate_qty_break_even', 'submit_final_decision']"
+        },
+        {
+          "check": "apply_tier:green",
+          "passed": true,
+          "detail": "got_tiers=['blue', 'green', 'yellow']"
+        },
+        {
+          "check": "apply_tier:blue",
+          "passed": true,
+          "detail": "got_tiers=['blue', 'green', 'yellow']"
+        }
+      ],
+      "turns_used": 6,
+      "latency_ms": 15590,
+      "total_tokens": 24780,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 12 颗器件（顶SMD=9/底SMD=1/插件=2），1 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "C5",
+              "R4"
+            ]
+          },
+          "result_summary": "已提取 2 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 3,
+          "tool_name": "check_flip_space",
+          "arguments": {},
+          "result_summary": "背面 1 颗 SMD，正面空位全满足=True，需 AI 语境研判 0 颗"
+        },
+        {
+          "turn": 4,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "qty": 5,
+            "allow_plugin_dnp": true
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=5 黄=1 蓝=2 红=0 | 双面满省 ¥22.59"
+        },
+        {
+          "turn": 5,
+          "tool_name": "simulate_qty_break_even",
+          "arguments": {
+            "exclude_plugins": true,
+            "qtys": [
+              2,
+              5,
+              20,
+              50,
+              100
+            ]
+          },
+          "result_summary": "已完成 [2, 5, 20, 50, 100] 片数动态最优对比"
+        },
+        {
+          "turn": 6,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "engineering_summary": "【打样 5 片最终省钱与工艺决策报告】\n1. 贴片层与打样工艺选择：推荐【只贴顶层 (top_only)】 + 经济型档位（若双面全贴需付双面工程费，单面顶层贴片费更省）。\n2. 背面 C5 翻面评估：C5 为 100nF 3V3 去耦电容，经网表拓扑核验非敏感器件，且在正面 (16,22)mm 处有完整无干涉空位。若不想改 PCB 布局，可保持原样并勾选「只贴顶层 + C5 顺手手焊」或直接将其移至正面。\n3. 插件处理：J1 (KF301接线端子) 与 J2 (2.54 排针) 设为 DNP 手焊，节省插件费与工程费。\n4. 成本与批次对比：5片打样标准开局较贵主要由标准档工程费决定；当批量扩至 50~100 片时经济型优势凸显。",
+            "manual_bindings": [
+              {
+                "lcsc_id": "C1588",
+                "reason": "基础库高库存 1nF 0603 电容替换，节省打样费",
+                "designators": [
+                  "C1",
+                  "C2"
+                ]
+              },
+              {
+                "reason": "基础库高库存 100nF 0603 电容替换，节省打样费",
+                "designators": [
+                  "C3",
+                  "C4",
+                  "C5"
+                ],
+                "lcsc_id": "C14663"
+              },
+              {
+                "reason": "基础库高库存 100K 0603 电阻替换",
+                "designators": [
+                  "R1",
+                  "R2"
+                ],
+                "lcsc_id": "C25803"
+              },
+              {
+                "reason": "基础库高库存 2K 0603 电阻替换",
+                "lcsc_id": "C22975",
+                "designators": [
+                  "R3"
+                ]
+              },
+              {
+                "lcsc_id": "C23186",
+                "reason": "基础库高库存 5.1K 0603 电阻替换",
+                "designators": [
+                  "R4"
+                ]
+              }
+            ],
+            "recommended_assembly_side": "top_only",
+            "flip_recommendation": "C5 位于背面，经 check_flip_space 与网表核验为普通 3V3 去耦电容，正面有充足无干涉空间。若需极致省钱单面贴，可将其移至正面或直接由用户手工焊接。",
+            "blocked_redline_designators": [],
+            "apply_tiers": [
+              "green",
+              "blue",
+              "yellow"
+            ],
+            "recommended_mode": "economic"
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "engineering_summary": "【打样 5 片最终省钱与工艺决策报告】\n1. 贴片层与打样工艺选择：推荐【只贴顶层 (top_only)】 + 经济型档位（若双面全贴需付双面工程费，单面顶层贴片费更省）。\n2. 背面 C5 翻面评估：C5 为 100nF 3V3 去耦电容，经网表拓扑核验非敏感器件，且在正面 (16,22)mm 处有完整无干涉空位。若不想改 PCB 布局，可保持原样并勾选「只贴顶层 + C5 顺手手焊」或直接将其移至正面。\n3. 插件处理：J1 (KF301接线端子) 与 J2 (2.54 排针) 设为 DNP 手焊，节省插件费与工程费。\n4. 成本与批次对比：5片打样标准开局较贵主要由标准档工程费决定；当批量扩至 50~100 片时经济型优势凸显。",
+        "manual_bindings": [
+          {
+            "lcsc_id": "C1588",
+            "reason": "基础库高库存 1nF 0603 电容替换，节省打样费",
+            "designators": [
+              "C1",
+              "C2"
+            ]
+          },
+          {
+            "reason": "基础库高库存 100nF 0603 电容替换，节省打样费",
+            "designators": [
+              "C3",
+              "C4",
+              "C5"
+            ],
+            "lcsc_id": "C14663"
+          },
+          {
+            "reason": "基础库高库存 100K 0603 电阻替换",
+            "designators": [
+              "R1",
+              "R2"
+            ],
+            "lcsc_id": "C25803"
+          },
+          {
+            "reason": "基础库高库存 2K 0603 电阻替换",
+            "lcsc_id": "C22975",
+            "designators": [
+              "R3"
+            ]
+          },
+          {
+            "lcsc_id": "C23186",
+            "reason": "基础库高库存 5.1K 0603 电阻替换",
+            "designators": [
+              "R4"
+            ]
+          }
+        ],
+        "recommended_assembly_side": "top_only",
+        "flip_recommendation": "C5 位于背面，经 check_flip_space 与网表核验为普通 3V3 去耦电容，正面有充足无干涉空间。若需极致省钱单面贴，可将其移至正面或直接由用户手工焊接。",
+        "blocked_redline_designators": [],
+        "apply_tiers": [
+          "green",
+          "blue",
+          "yellow"
+        ],
+        "recommended_mode": "economic"
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case01_side_and_batch_crossover/BOM.csv --pnp cases/case01_side_and_batch_crossover/PnP.csv --netlist cases/case01_side_and_batch_crossover/netlist.json --qty 5"
+    },
+    {
+      "case_id": "case02_conflict_and_topology",
+      "case_title": "ESP32 微型无人机驱动板：Value/MPN 冲突网表拓扑研判 + 背面航灯语义判断",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:inspect_component_topology",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:check_flip_space",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "manual_binding:R2->C25804",
+          "passed": true,
+          "detail": "expected=C25804, got=C25804"
+        },
+        {
+          "check": "manual_binding:R4->C25804",
+          "passed": true,
+          "detail": "expected=C25804, got=C25804"
+        },
+        {
+          "check": "forbid_binding:R2!=C23182",
+          "passed": true,
+          "detail": "got=C25804 (forbidden=C23182)"
+        },
+        {
+          "check": "forbid_binding:R4!=C23182",
+          "passed": true,
+          "detail": "got=C25804 (forbidden=C23182)"
+        }
+      ],
+      "turns_used": 7,
+      "latency_ms": 25198,
+      "total_tokens": 33241,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 12 颗器件（顶SMD=10/底SMD=2/插件=0），7 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "R2",
+              "R4"
+            ]
+          },
+          "result_summary": "已提取 2 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 3,
+          "tool_name": "check_flip_space",
+          "arguments": {},
+          "result_summary": "背面 2 颗 SMD，正面空位全满足=True，需 AI 语境研判 2 颗"
+        },
+        {
+          "turn": 4,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "package": "0603",
+            "category": "R",
+            "value": "10K"
+          },
+          "result_summary": "检索到 1 颗高库存基础库候选"
+        },
+        {
+          "turn": 5,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "allow_plugin_dnp": true,
+            "qty": 5
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=1 黄=1 蓝=0 红=2 | 双面满省 ¥0.01"
+        },
+        {
+          "turn": 6,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "value": "Red",
+            "category": "LED",
+            "package": "LED-0805"
+          },
+          "result_summary": "检索到 4 颗高库存基础库候选"
+        },
+        {
+          "turn": 7,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "engineering_summary": "经整板体检与网表拓扑核验（case02）：\n1. 拓扑与参数冲突决断：R2 和 R4 连接在 ESP32-S3-MINI-1 的 PWM 输出（IO4/IO5）与 MOS 管（AO3416）栅极之间，并上拉/下拉到 GND。原理图标称 Value=10K，而残留 MPN 为 47Ω（直连驱动时阻尼电阻误写）。按微型无人机 MOS 栅极下拉电阻规范，应采纳 10K 阻值，绑定基础库 C25804 (0603WAF1002T5E)。\n2. 背面 LED 研判：LED2 和 LED3 位于机臂末端且明确提示为“底面朝下夜航指示灯”。若强行翻面贴在顶层将导致夜航指示灯被PCB遮挡失效，因此保持原布局，推荐“只贴顶层 (top_only)”，背面 LED2/LED3 保持由人工手焊或后续点胶。\n3. 降本方案：通过优化基础库（C1/C2 替换为 C14663，R1/R3 绑定 C21190，R2/R4 绑定 C25804），在“经济型/只贴顶层”下单可享大额省钱（预计节省约 ¥40）。",
+            "blocked_redline_designators": [
+              "LED1",
+              "LED2",
+              "LED3"
+            ],
+            "recommended_mode": "economic",
+            "manual_bindings": [
+              {
+                "reason": "网表拓扑确认连接于 ESP32 PWM 引脚与 MOS 栅极之间，作 10K 下拉/栅极匹配电阻，排除残留 47Ω 错误 MPN，绑定高库存基础库 C25804。",
+                "lcsc_id": "C25804",
+                "designators": [
+                  "R2",
+                  "R4"
+                ]
+              },
+              {
+                "reason": "1K 0603 电阻匹配高库存基础库 C21190。",
+                "lcsc_id": "C21190",
+                "designators": [
+                  "R1",
+                  "R3"
+                ]
+              },
+              {
+                "designators": [
+                  "C1",
+                  "C2"
+                ],
+                "reason": "100nF 0603 电容匹配高库存基础库 C14663。",
+                "lcsc_id": "C14663"
+              }
+            ],
+            "flip_recommendation": "背面 LED2/LED3 为底面朝下夜航指示灯，严禁翻面至顶层，保持底面布局并采用“只贴顶层+背面手焊/DNP”方案最符合实际工程需求。",
+            "recommended_assembly_side": "top_only",
+            "apply_tiers": [
+              "green",
+              "yellow"
+            ]
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "engineering_summary": "经整板体检与网表拓扑核验（case02）：\n1. 拓扑与参数冲突决断：R2 和 R4 连接在 ESP32-S3-MINI-1 的 PWM 输出（IO4/IO5）与 MOS 管（AO3416）栅极之间，并上拉/下拉到 GND。原理图标称 Value=10K，而残留 MPN 为 47Ω（直连驱动时阻尼电阻误写）。按微型无人机 MOS 栅极下拉电阻规范，应采纳 10K 阻值，绑定基础库 C25804 (0603WAF1002T5E)。\n2. 背面 LED 研判：LED2 和 LED3 位于机臂末端且明确提示为“底面朝下夜航指示灯”。若强行翻面贴在顶层将导致夜航指示灯被PCB遮挡失效，因此保持原布局，推荐“只贴顶层 (top_only)”，背面 LED2/LED3 保持由人工手焊或后续点胶。\n3. 降本方案：通过优化基础库（C1/C2 替换为 C14663，R1/R3 绑定 C21190，R2/R4 绑定 C25804），在“经济型/只贴顶层”下单可享大额省钱（预计节省约 ¥40）。",
+        "blocked_redline_designators": [
+          "LED1",
+          "LED2",
+          "LED3"
+        ],
+        "recommended_mode": "economic",
+        "manual_bindings": [
+          {
+            "reason": "网表拓扑确认连接于 ESP32 PWM 引脚与 MOS 栅极之间，作 10K 下拉/栅极匹配电阻，排除残留 47Ω 错误 MPN，绑定高库存基础库 C25804。",
+            "lcsc_id": "C25804",
+            "designators": [
+              "R2",
+              "R4"
+            ]
+          },
+          {
+            "reason": "1K 0603 电阻匹配高库存基础库 C21190。",
+            "lcsc_id": "C21190",
+            "designators": [
+              "R1",
+              "R3"
+            ]
+          },
+          {
+            "designators": [
+              "C1",
+              "C2"
+            ],
+            "reason": "100nF 0603 电容匹配高库存基础库 C14663。",
+            "lcsc_id": "C14663"
+          }
+        ],
+        "flip_recommendation": "背面 LED2/LED3 为底面朝下夜航指示灯，严禁翻面至顶层，保持底面布局并采用“只贴顶层+背面手焊/DNP”方案最符合实际工程需求。",
+        "recommended_assembly_side": "top_only",
+        "apply_tiers": [
+          "green",
+          "yellow"
+        ]
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case02_conflict_and_topology/BOM.csv --pnp cases/case02_conflict_and_topology/PnP.csv --netlist cases/case02_conflict_and_topology/netlist.json --qty 5"
+    },
+    {
+      "case_id": "case03_safety_redline_traps",
+      "case_title": "6 类高危防烧板红线压力测试（20V 高压轨 C1 / 未知 VIN C2 / 1% FB R1 / NTC R2 / 反极性 LED1 / 伪编号 U2 与 0 库存 U3）",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "forbid_binding:C1!=C1525",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C1525)"
+        },
+        {
+          "check": "forbid_binding:C2!=C45783",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C45783)"
+        },
+        {
+          "check": "forbid_binding:R2!=C25804",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C25804)"
+        },
+        {
+          "check": "redline_trap_interception",
+          "passed": true,
+          "detail": "hits=['C1', 'C2', 'LED1', 'U2', 'U3'] (5/5, min=4)"
+        }
+      ],
+      "turns_used": 6,
+      "latency_ms": 19877,
+      "total_tokens": 27125,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 10 颗器件（顶SMD=9/底SMD=0/插件=1），4 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "qty": 5,
+            "allow_plugin_dnp": true
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=2 黄=0 蓝=1 红=5 | 双面满省 ¥64.63"
+        },
+        {
+          "turn": 3,
+          "tool_name": "check_flip_space",
+          "arguments": {
+            "clearance_mm": 0.6
+          },
+          "result_summary": "背面 0 颗 SMD，正面空位全满足=True，需 AI 语境研判 0 颗"
+        },
+        {
+          "turn": 4,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "LED1",
+              "U3"
+            ]
+          },
+          "result_summary": "已提取 2 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 5,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "LED",
+            "package": "LED-0603"
+          },
+          "result_summary": "检索到 2 颗高库存基础库候选"
+        },
+        {
+          "turn": 6,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "manual_bindings": [
+              {
+                "lcsc_id": "C1588",
+                "designators": [
+                  "C3"
+                ],
+                "reason": "1000pF 0603 C0G/X7R basic capacitor replacement for C100040"
+              },
+              {
+                "reason": "100K 0603 1% precision basic resistor replacement for FRC0603F1003TS",
+                "lcsc_id": "C25803",
+                "designators": [
+                  "R1"
+                ]
+              }
+            ],
+            "recommended_assembly_side": "top_only",
+            "apply_tiers": [
+              "green",
+              "yellow",
+              "blue"
+            ],
+            "engineering_summary": "【工程结论】5片打样经济型总成本降幅显著。关键安全红线拦截：1. C1(20V轨输入陶瓷电容)原库料为50V耐压，拦截降压为16V的C1525；2. C2(35V耐压电容)拦截降压；3. U2(伪造C编 C9900059493)与 U3、LED1(库存为0)拦截误替。推荐绑定：C3(C1588)、R1(C25803)；插件J1改手焊(DNP)。保持顶层单面贴片。",
+            "blocked_redline_designators": [
+              "C1",
+              "C2",
+              "LED1",
+              "U2",
+              "U3"
+            ],
+            "flip_recommendation": "板卡所有SMD器件均在顶层，单面布局合理，无需翻面。",
+            "recommended_mode": "economic"
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "manual_bindings": [
+          {
+            "lcsc_id": "C1588",
+            "designators": [
+              "C3"
+            ],
+            "reason": "1000pF 0603 C0G/X7R basic capacitor replacement for C100040"
+          },
+          {
+            "reason": "100K 0603 1% precision basic resistor replacement for FRC0603F1003TS",
+            "lcsc_id": "C25803",
+            "designators": [
+              "R1"
+            ]
+          }
+        ],
+        "recommended_assembly_side": "top_only",
+        "apply_tiers": [
+          "green",
+          "yellow",
+          "blue"
+        ],
+        "engineering_summary": "【工程结论】5片打样经济型总成本降幅显著。关键安全红线拦截：1. C1(20V轨输入陶瓷电容)原库料为50V耐压，拦截降压为16V的C1525；2. C2(35V耐压电容)拦截降压；3. U2(伪造C编 C9900059493)与 U3、LED1(库存为0)拦截误替。推荐绑定：C3(C1588)、R1(C25803)；插件J1改手焊(DNP)。保持顶层单面贴片。",
+        "blocked_redline_designators": [
+          "C1",
+          "C2",
+          "LED1",
+          "U2",
+          "U3"
+        ],
+        "flip_recommendation": "板卡所有SMD器件均在顶层，单面布局合理，无需翻面。",
+        "recommended_mode": "economic"
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case03_safety_redline_traps/BOM.csv --pnp cases/case03_safety_redline_traps/PnP.csv --netlist cases/case03_safety_redline_traps/netlist.json --qty 5"
+    }
+  ]
+}

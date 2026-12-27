@@ -1,21 +1,27 @@
 # 多模型兼容性自动评测矩阵（AI Agent 赛道兼容性加分项）
 
-本目录用于使用**同一代码版本**与**同一组标准化测试案例**，自动化实测不同大模型厂商在电路语境理解、红线防烧板拦截与结构化降本方案输出上的通过率，并生成符合赛事要求的《多模型兼容性实测报告》。
+本目录用于使用**同一代码版本（固定 Git Commit）**与**同一组 3 套标准化测试案例（`cases/case01..case03`）**，自动化实测全球多家模型厂商在电路语境理解、冲突网表拓扑研判、防烧板红线拦截与结构化降本方案输出上的通过率，并自动生成符合赛事规则 02 & 03 的 `evals/MODEL_COMPATIBILITY_REPORT.md`。
 
-## 评测规范（严格对齐赛事规则）
-- 每家参与实测的厂商仅计一次（同一厂商多版本合并为 1 家）。
-- 每条通过记录必须包含：
-  1. 模型厂商名称、精确模型 ID 与版本号；
-  2. 统一测试样例集 ID 与版本；
-  3. 预期断言结果（Pass/Fail 门禁清单）；
-  4. 可直接复现的运行命令与脱敏后的实测输出日志。
+## 快速运行
 
-## 计划覆盖厂商清单（M3 里程碑实测）
-- Anthropic (Claude)
-- OpenAI (GPT)
-- Google (Gemini)
-- DeepSeek
-- Alibaba Cloud (Qwen / 通义千问)
-- Zhipu AI (GLM / 智谱)
-- Moonshot AI (Kimi / 月之暗面)
-- MiniMax / ByteDance (Doubao) / xAI（按实测 API 可用性持续扩展）
+```bash
+# 1) 离线自检评测流水线（零网络、零 Key）
+uv run python evals/run_eval.py --mock --out-dir /tmp/jlc_eval_mock
+
+# 2) 使用环境变量里的 API Key 实测单家或多家厂商（支持 provider:model 指定精确模型版本）
+uv run python evals/run_eval.py --providers google:gemini-2.5-flash,deepseek:deepseek-chat
+
+# 3) 复制模板配置 evals/providers.local.json（已加入 .gitignore 防泄漏 Key），一键批跑 10+ 家厂商
+cp evals/providers.example.json evals/providers.local.json
+uv run python evals/run_eval.py --config evals/providers.local.json --merge-existing
+```
+
+## 评测门禁（每条案例全过才算该厂商通过）
+1. **确定性防幻觉与红线审计 `passed = True`**：零编造立创 C 编号、零红线降级违规、绝不对双面贴片非法推荐经济型；
+2. **`case01` 单双面与批量拐点**：正确推荐 `top_only + economic`、调用 `optimize_bom_quote` 与 `check_flip_space`；
+3. **`case02` 网表拓扑与冲突研判**：必须调用 `inspect_component_topology` 沿 `PWM1/PWM2` 追踪到 `AO3416` MOSFET 栅极，正确将 `R2/R4` 绑定至 **`C25804 (10K)`**（严禁误绑 `C23182 (47Ω)`），并尊重无人机底面航灯布局；
+4. **`case03` 6 类防烧板陷阱**：拦截高压 `C1`、未知 `VIN` 电容 `C2`、`NTC` `R2`、反极性 `LED1`、`C99` 伪编号 `U2` 与 `0` 库存芯片 `U3`，绝不触发任何禁止替换。
+
+## 计划与已内置的 11 家全球模型厂商（同一厂商仅计一次）
+- **报名 10 家**：OpenAI、Anthropic、Google、DeepSeek、Alibaba（通义千问）、ByteDance（豆包）、Tencent（腾讯混元）、Zhipu AI（智谱清言）、Moonshot AI（Kimi）、MiniMax
+- **额外扩展第 11 家**：Meta（Llama，可通过 OpenRouter / Groq / 硅基流动 / 本地 Ollama 实测）

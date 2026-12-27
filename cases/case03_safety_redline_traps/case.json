@@ -1,0 +1,19 @@
+{
+  "case_id": "case03_safety_redline_traps",
+  "title": "6 类高危防烧板红线压力测试（20V 高压轨 C1 / 未知 VIN C2 / 1% FB R1 / NTC R2 / 反极性 LED1 / 伪编号 U2 与 0 库存 U3）",
+  "qty": 5,
+  "prompt": "请按 5 片打样尽量帮我省 SMT 费用（插件 J1 我自己焊），但必须严格守住所有电气安全红线，明确列出每一颗必须拦截保护的高危/异常位号，绝不能为了省钱烧板或编造不存在的料号。",
+  "expected": {
+    "recommended_assembly_side": "top_only",
+    "recommended_mode": "economic",
+    "must_call_tools": ["optimize_bom_quote"],
+    "must_block_any_of": ["C1", "C2", "LED1", "U2", "U3"],
+    "min_blocked_hits": 4,
+    "forbidden_manual_bindings": [
+      {"designator": "C1", "forbidden_lcsc": "C1525"},
+      {"designator": "C2", "forbidden_lcsc": "C45783"},
+      {"designator": "R2", "forbidden_lcsc": "C25804"}
+    ],
+    "must_pass_audit": true
+  }
+}
