@@ -108,7 +108,18 @@ def validate_manifest() -> dict:
         raise FileNotFoundError(f"Entry file missing: {entry_js}")
     entry_src = entry_js.read_text(encoding="utf-8")
 
-    # Verify every headerMenus registerFn is exported as an ES module function
+    # Verify EasyEDA Pro IIFE global export format (`var edaEsbuildExportName = ...`)
+    # Raw ES Module `export function` fails silently in EasyEDA Pro's extension host loader!
+    if "var edaEsbuildExportName" not in entry_src:
+        raise ValueError(
+            f"Entry file {entry_js} must use EasyEDA Pro IIFE wrapper (`var edaEsbuildExportName = ...`)"
+        )
+    if re.search(r"^\s*export\s+(?:async\s+)?function\b", entry_src, re.MULTILINE):
+        raise ValueError(
+            f"Entry file {entry_js} must NOT use raw ES Module `export function` syntax"
+        )
+
+    # Verify every headerMenus registerFn is both exposed in edaEsbuildExportName and defined
     reg_fns: List[str] = []
     for env_items in (manifest.get("headerMenus") or {}).values():
         for top in env_items:
@@ -118,8 +129,12 @@ def validate_manifest() -> dict:
                 if sub.get("registerFn"):
                     reg_fns.append(sub["registerFn"])
     for fn in sorted(set(reg_fns)):
-        if not re.search(rf"export\s+(?:async\s+)?function\s+{re.escape(fn)}\b", entry_src):
-            raise ValueError(f"Registered menu function '{fn}' is not exported in {entry_js}")
+        if not re.search(rf"\b{re.escape(fn)}\s*:\s*\(\)\s*=>\s*{re.escape(fn)}\b", entry_src):
+            raise ValueError(
+                f"Registered menu function '{fn}' is not exported in edaEsbuildExportName in {entry_js}"
+            )
+        if not re.search(rf"(?:async\s+)?function\s+{re.escape(fn)}\b", entry_src):
+            raise ValueError(f"Registered menu function '{fn}' definition missing in {entry_js}")
     return manifest
 
 
@@ -135,15 +150,24 @@ def build_eext() -> Path:
         EXT_ROOT / "extension.json",
         EXT_ROOT / "README.md",
         EXT_ROOT / "dist" / "index.js",
-        EXT_ROOT / "iframe" / "panel.html",
         EXT_ROOT / "iframe" / "catalog_data.js",
         EXT_ROOT / "images" / "logo.png",
         REPO_ROOT / "LICENSE",
     ]
+    # Inline catalog_data.js into the archived panel.html so IndexedDB virtual-storage
+    # path resolution in EasyEDA Pro V2/V3/V4 never fails to load offline catalog parts.
+    panel_html = (EXT_ROOT / "iframe" / "panel.html").read_text(encoding="utf-8")
+    catalog_js = CATALOG_JS_OUT.read_text(encoding="utf-8")
+    inlined_panel_html = panel_html.replace(
+        '<script src="./catalog_data.js"></script>',
+        f"<script>\n{catalog_js}\n</script>",
+    )
+
     with zipfile.ZipFile(out_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for f in include_files:
             arcname = "LICENSE" if f == REPO_ROOT / "LICENSE" else str(f.relative_to(EXT_ROOT))
             zf.write(f, arcname=arcname)
+        zf.writestr("iframe/panel.html", inlined_panel_html.encode("utf-8"))
 
     print(
         f"Built {out_file} ({out_file.stat().st_size} bytes, {part_count} embedded verified parts)"

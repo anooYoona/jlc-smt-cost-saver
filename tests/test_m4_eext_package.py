@@ -49,11 +49,18 @@ class TestM4EextPackage(unittest.TestCase):
             payload = json.loads(cat_js[idx:].strip().rstrip(";"))
             self.assertGreaterEqual(len(payload.get("parts", [])), 90)
 
-            # Verify panel HTML contains core UI controls and no external CDN scripts
+            # Verify entry script uses EasyEDA Pro IIFE global export (not raw ES Module)
+            entry_js = zf.read("dist/index.js").decode("utf-8")
+            self.assertIn("var edaEsbuildExportName", entry_js)
+            self.assertNotIn("export function", entry_js)
+            self.assertNotIn("export async function", entry_js)
+
+            # Verify panel HTML contains core UI controls, inlined snapshot, and no external CDN scripts
             html = zf.read("iframe/panel.html").decode("utf-8")
             self.assertIn("scanCurrentEdaProject", html)
             self.assertIn("applyCheckedToEda", html)
             self.assertIn("exportOptimizedBomCsv", html)
+            self.assertIn("window.JLC_SMT_SNAPSHOT", html)
             self.assertNotIn("https://cdn.", html)
 
 

@@ -1,12 +1,12 @@
 {
   "name": "jlc-smt-cost-saver",
   "uuid": "7c9e2a4b8f1d4e6a9b3c5d7e8f0a1b2c",
-  "displayName": "嘉立创 SMT 选料省钱助手",
-  "description": "懂电路语境的 AI + EDA 降本体检与安全基础库替换助手：经济型/标准型拆账、防烧板红线拦截、一键写回与官网对账 BOM 导出。",
-  "version": "0.1.0",
+  "displayName": "SMT 省钱助手",
+  "description": "懂电路语境的 SMT 降本与防烧板体检助手：基础库安全替料、经济型/标准型与三贴片层并列比价、一键写回与官网对账 BOM 导出。",
+  "version": "0.2.0",
   "publisher": "JLC SMT Cost Saver",
   "engines": {
-    "eda": "^2.2.0"
+    "eda": ">=2.2.0"
   },
   "license": "MIT",
   "categories": [

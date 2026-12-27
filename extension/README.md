@@ -6,11 +6,11 @@
 ```bash
 python3 extension/build_eext.py
 ```
-构建产物：`extension/build/dist/jlc-smt-cost-saver_v0.1.0.eext`
+构建产物：`extension/build/dist/jlc-smt-cost-saver_v0.2.0.eext`
 
 ## 在嘉立创 EDA 专业版中本地导入体验
 1. 打开嘉立创 EDA 专业版，点击顶部菜单 **高级 → 扩展管理器**（V2 版为 **设置 → 扩展 → 扩展管理器**）。
-2. 点击 **导入**，选择 `extension/build/dist/jlc-smt-cost-saver_v0.1.0.eext`。
+2. 点击 **导入**，选择 `extension/build/dist/jlc-smt-cost-saver_v0.2.0.eext`。
 3. 切到 **已安装** 列表开启本扩展（如需在线查实时库存，请同时勾选 **允许外部交互**）。
 4. 打开任意原理图或 PCB，点击顶部菜单 **SMT 省钱助手 → 一键体检与省钱面板...** 即可开始扫描、勾选与一键写回！
 
