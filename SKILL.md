@@ -50,7 +50,7 @@ Your mission is to slash real-world JLC SMT assembly cost (engineering fee, sten
    - **🔵 Blue (Hand-Solder / DNP Trim)**: Through-hole (`Plugin`) connectors/headers/encoders or low-value exotic SMD parts whose ¥20 feeder fee outweighs manual soldering effort (verify no fine pitch / exposed thermal pad).
    - **🔴 Red (Blocked / Protected)**: Any candidate violating Redlines 1–3, or missing/discontinued components requiring manual engineering review.
 4. **Apply Confirmed Changes & Run EDA Closure**:
-   - Write back approved changes to `.eprj3` under `HALF_OFFLINE` mode via `LCEDA-Pro` CLI (always clean up sessions with `--destroy`).
+   - Write back approved changes to local `.eprj3` projects via `LCEDA-Pro` CLI headless sessions under `HALF_OFFLINE` (recommended: local project + online LCSC library) or `OFFLINE` mode (always protect originals via cloned output dir and clean up sessions with `--destroy`). For `ONLINE` cloud projects, use the in-editor `.eext` extension panel (supports `ONLINE` / `HALF_OFFLINE` / `OFFLINE`) or export to a local `.eprj3` first.
    - Run `format validate`, netlist diff, ERC, and DRC; export updated BOM, PnP, and ECO summary.
 5. **Report Quantified Savings**:
    - Present a crisp Before vs. After comparison table (Engineering + Stencil + Extended Feeder Fees + Components + Solder Joints) plus exact ECO diff list, noting that final pricing is subject to the official JLC SMT checkout page.

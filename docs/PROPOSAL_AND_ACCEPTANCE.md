@@ -28,11 +28,11 @@
 4. **三端联动写回验证**：确认方案后自动回写 `.eprj3` 原理图、同步 PCB、执行网表 100% 等价 + `format validate` + `ERC/DRC` 零违例复验，并导出同步的新 BOM/PnP 与 ECO 变更报告。
 
 ### 5. 嘉立创 EDA CLI / `.eprj3` / `.eext` 接入方式
-- **EDA CLI 深度接入（`LCEDA-Pro` 无头会话，强制 `HALF_OFFLINE` / `OFFLINE` 本地模式）**：
+- **EDA CLI 深度接入（`LCEDA-Pro` 本地无头会话，支持 `HALF_OFFLINE`［推荐］/ `OFFLINE` 本地模式）**：
   - 读取 `.eprj3` 工程，导出并解析 `netlist.json`、BOM、PnP 与 `.epcb2` 版图元数据；
   - 批量调用 `eda.lib_Device.getByLcscIds` 获取器件属性、`JLCPCB Part Class`、`symbolUuid`、`footprintUuid` 与引脚信息；
   - 执行安全替换写回：更新原理图器件绑定与 DNP 贴片标记 → 同步 PCB → 校验 `format validate`、`netlist` 等价性、`sch_Drc`（ERC）与 `pcb_Drc`（DRC）→ 导出优化后的制造文件与预览图。
-- **`.eext` 扩展面板（基于 `easyeda-api-sdk`）**：
+- **`.eext` 扩展面板（基于 `easyeda-api-sdk`，在线 / 半离线 / 纯离线全模式支持）**：
   - 在嘉立创 EDA 专业版编辑器内一键扫描当前打开工程，展示优化前后费用对比与绿/黄/蓝/红分级清单，支持用户勾选后应用写回。
 
 ---

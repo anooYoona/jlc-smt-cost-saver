@@ -55,7 +55,7 @@
   - **🔴 红灯拦截（异常防烧板负样本）**：针对高压电容降耐压、晶振降介质、反馈/采样电阻降精度、引脚序不匹配候选料、缺 LCSC 编号/自建库/库存为 0 器件，强制阻断自动替换并给出明确工程原因。
 
 ### 3. EDA 三端写回与零违例闭环（`eda_bridge.py` + `writeback.py`）
-- 复用验证过的 `LCEDA-Pro` CLI 无头会话机制（清理 `ELECTRON_RUN_AS_NODE` + `HALF_OFFLINE` + `.eprj3` 持久化屏障 + `try/finally --destroy`）。
+- 复用验证过的 `LCEDA-Pro` CLI 无头会话机制（清理 `ELECTRON_RUN_AS_NODE` + 本地 `HALF_OFFLINE`/`OFFLINE` 模式［推荐半离线］+ `.eprj3` 安全副本持久化屏障 + `try/finally --destroy`）；云端 `ONLINE` 模式工程通过编辑器内 `.eext` 面板原生支持。
 - 用户确认替换清单后：原地修改 `.eprj3` 原理图器件属性/库绑定 → 同步更新 PCB → 核对**引脚映射一致、网表 100% 等价、`format validate` 0 ERROR、ERC=0、DRC=0** → 导出新 BOM + PnP + ECO 变更对照表。
 
 ### 4. 双端交付 + 多模型评测矩阵

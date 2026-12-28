@@ -1,6 +1,6 @@
 # 嘉立创 EDA 专业版 `.eext` 扩展面板（M4 已完成可导入包）
 
-本目录包含面向 **嘉立创 EDA 专业版（EasyEDA Pro）** 的完整扩展源码、交互式省钱面板与零依赖 `.eext` 打包脚本。
+本目录包含面向 **嘉立创 EDA 专业版（EasyEDA Pro）** 的完整扩展源码、交互式省钱面板与零依赖 `.eext` 打包脚本，支持客户端 **在线（`ONLINE`）/ 半离线（`HALF_OFFLINE`）/ 纯离线（`OFFLINE`）** 全模式运行。
 
 ## 打包构建 `.eext`（无需 Node.js，纯 Python 3.11+）
 ```bash
