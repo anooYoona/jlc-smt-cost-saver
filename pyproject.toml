@@ -4,12 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jlc-smt-cost-saver"
-version = "0.1.0"
+version = "0.2.0"
 description = "Context-aware JLC SMT cost optimization, process diagnosis, and safe basic-library replacement AI Agent for JLCEDA Pro / EasyEDA Pro."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/anooYoona/jlc-smt-cost-saver"
+Repository = "https://github.com/anooYoona/jlc-smt-cost-saver.git"
+Issues = "https://github.com/anooYoona/jlc-smt-cost-saver/issues"
 
 [project.scripts]
 jlc-smt-saver = "jlc_smt_saver.cli:main"

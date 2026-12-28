@@ -4,7 +4,13 @@
   "displayName": "SMT 省钱助手",
   "description": "懂电路语境的 SMT 降本与防烧板体检助手：基础库安全替料、经济型/标准型与三贴片层并列比价、一键写回与官网对账 BOM 导出。",
   "version": "0.2.0",
-  "publisher": "JLC SMT Cost Saver",
+  "publisher": "anooYoona",
+  "homepage": "https://github.com/anooYoona/jlc-smt-cost-saver",
+  "bugs": "https://github.com/anooYoona/jlc-smt-cost-saver/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anooYoona/jlc-smt-cost-saver.git"
+  },
   "engines": {
     "eda": ">=2.2.0"
   },
