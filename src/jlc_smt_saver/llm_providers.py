@@ -93,7 +93,7 @@ PROVIDER_PRESETS: Dict[str, ProviderPreset] = {
         default_base_url="https://open.bigmodel.cn/api/paas/v4/chat/completions",
         default_model="glm-4-plus",
         api_key_env="ZHIPU_API_KEY",
-        alt_api_key_envs=("BIGMODEL_API_KEY",),
+        alt_api_key_envs=("GLM_API_KEY", "BIGMODEL_API_KEY", "ZAI_API_KEY"),
         notes="Zhipu BigModel OpenAI-compatible API",
     ),
     "moonshot": ProviderPreset(
