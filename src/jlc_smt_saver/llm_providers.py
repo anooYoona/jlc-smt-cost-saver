@@ -11,6 +11,7 @@ Zero third-party dependencies (pure Python 3.11+ `urllib.request`).
 
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import time
@@ -164,6 +165,8 @@ class LLMResponse:
     completion_tokens: int = 0
     total_tokens: int = 0
     latency_ms: int = 0
+    reasoning_content: str = ""
+    finish_reason: str = ""
     raw_parts: Optional[List[Dict[str, Any]]] = None
     raw_response: Dict[str, Any] = field(default_factory=dict)
 
@@ -238,14 +241,33 @@ def _default_http_post(
     timeout_sec: float = 90.0,
 ) -> Dict[str, Any]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url=url, data=body, headers=headers, method="POST")
+    req_headers = dict(headers)
+    req_headers.setdefault("User-Agent", "jlc-smt-cost-saver/0.2.0")
+    req = urllib.request.Request(url=url, data=body, headers=req_headers, method="POST")
     safe_url = _sanitize_url(url)
     last_err: Optional[Exception] = None
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                status = getattr(resp, "status", 200)
+                final_url = _sanitize_url(getattr(resp, "url", url))
+                content_type = resp.headers.get("Content-Type", "")
+                content_encoding = (resp.headers.get("Content-Encoding") or "").lower()
                 raw_bytes = resp.read()
-                return json.loads(raw_bytes.decode("utf-8"))
+                if "gzip" in content_encoding and raw_bytes:
+                    raw_bytes = gzip.decompress(raw_bytes)
+                text = raw_bytes.decode("utf-8", errors="replace")
+                if not text.strip():
+                    raise RuntimeError(
+                        f"LLM API returned empty body (HTTP {status}, url={final_url}, content-type={content_type!r})"
+                    )
+                try:
+                    return json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise RuntimeError(
+                        f"LLM API returned non-JSON body (HTTP {status}, url={final_url}, "
+                        f"content-type={content_type!r}): {text[:400]!r}"
+                    ) from exc
         except urllib.error.HTTPError as exc:
             err_body = ""
             try:
@@ -277,6 +299,7 @@ class LLMClient:
         base_url: Optional[str] = None,
         protocol: Optional[str] = None,
         timeout_sec: float = 90.0,
+        extra_body: Optional[Dict[str, Any]] = None,
         http_post: Optional[Callable[[str, Dict[str, str], Dict[str, Any], float], Dict[str, Any]]] = None,
     ) -> None:
         pid = provider_id.strip().lower()
@@ -299,6 +322,7 @@ class LLMClient:
         self.base_url = (base_url or preset.default_base_url).strip()
         self.api_key = resolve_api_key(preset, api_key)
         self.timeout_sec = timeout_sec
+        self.extra_body = dict(extra_body) if extra_body else {}
         self._http_post = http_post or _default_http_post
 
         if not self.base_url:
@@ -316,7 +340,7 @@ class LLMClient:
         messages: List[Dict[str, Any]],
         tools: List[Dict[str, Any]],
         temperature: float = 0.1,
-        max_tokens: int = 2048,
+        max_tokens: Optional[int] = None,
     ) -> LLMResponse:
         t0 = time.monotonic()
         if self.protocol == "openai":
@@ -336,29 +360,30 @@ class LLMClient:
         messages: List[Dict[str, Any]],
         tools: List[Dict[str, Any]],
         temperature: float,
-        max_tokens: int,
+        max_tokens: Optional[int],
     ) -> LLMResponse:
         oai_messages: List[Dict[str, Any]] = []
         for m in messages:
             role = m["role"]
             if role == "assistant" and m.get("tool_calls"):
-                oai_messages.append(
-                    {
-                        "role": "assistant",
-                        "content": m.get("content") or "",
-                        "tool_calls": [
-                            {
-                                "id": tc["id"],
-                                "type": "function",
-                                "function": {
-                                    "name": tc["name"],
-                                    "arguments": json.dumps(tc.get("arguments", {}), ensure_ascii=False),
-                                },
-                            }
-                            for tc in m["tool_calls"]
-                        ],
-                    }
-                )
+                asst_entry: Dict[str, Any] = {
+                    "role": "assistant",
+                    "content": m.get("content") or "",
+                    "tool_calls": [
+                        {
+                            "id": tc["id"],
+                            "type": "function",
+                            "function": {
+                                "name": tc["name"],
+                                "arguments": json.dumps(tc.get("arguments", {}), ensure_ascii=False),
+                            },
+                        }
+                        for tc in m["tool_calls"]
+                    ],
+                }
+                if m.get("reasoning_content"):
+                    asst_entry["reasoning_content"] = m["reasoning_content"]
+                oai_messages.append(asst_entry)
             elif role == "tool":
                 oai_messages.append(
                     {
@@ -386,11 +411,14 @@ class LLMClient:
             "model": self.model,
             "messages": oai_messages,
             "temperature": temperature,
-            "max_tokens": max_tokens,
         }
+        if max_tokens is not None:
+            payload["max_tokens"] = int(max_tokens)
         if oai_tools:
             payload["tools"] = oai_tools
             payload["tool_choice"] = "auto"
+        if self.extra_body:
+            payload.update(self.extra_body)
 
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.api_key:
@@ -398,8 +426,11 @@ class LLMClient:
 
         data = self._http_post(self.base_url, headers, payload, self.timeout_sec)
         choices = data.get("choices") or []
-        msg = choices[0].get("message", {}) if choices else {}
+        choice0 = choices[0] if choices else {}
+        msg = choice0.get("message", {}) if isinstance(choice0, dict) else {}
+        finish_reason = str(choice0.get("finish_reason") or "") if isinstance(choice0, dict) else ""
         content = msg.get("content") or ""
+        reasoning_content = str(msg.get("reasoning_content") or "")
         parsed_calls: List[ToolCall] = []
         for idx, tc in enumerate(msg.get("tool_calls") or []):
             fn = tc.get("function") or {}
@@ -418,6 +449,8 @@ class LLMClient:
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),
             total_tokens=int(usage.get("total_tokens") or 0),
+            reasoning_content=reasoning_content,
+            finish_reason=finish_reason,
             raw_response=data,
         )
 
@@ -427,7 +460,7 @@ class LLMClient:
         messages: List[Dict[str, Any]],
         tools: List[Dict[str, Any]],
         temperature: float,
-        max_tokens: int,
+        max_tokens: Optional[int],
     ) -> LLMResponse:
         system_parts: List[str] = []
         anth_messages: List[Dict[str, Any]] = []
@@ -472,7 +505,7 @@ class LLMClient:
         ]
         payload: Dict[str, Any] = {
             "model": self.model,
-            "max_tokens": max_tokens,
+            "max_tokens": int(max_tokens) if max_tokens is not None else 8192,
             "temperature": temperature,
             "messages": anth_messages,
         }
@@ -520,7 +553,7 @@ class LLMClient:
         messages: List[Dict[str, Any]],
         tools: List[Dict[str, Any]],
         temperature: float,
-        max_tokens: int,
+        max_tokens: Optional[int],
     ) -> LLMResponse:
         system_parts: List[str] = []
         contents: List[Dict[str, Any]] = []
@@ -555,9 +588,12 @@ class LLMClient:
             else:
                 contents.append({"role": "user", "parts": [{"text": str(m.get("content") or "")}]})
 
+        gen_cfg: Dict[str, Any] = {"temperature": temperature}
+        if max_tokens is not None:
+            gen_cfg["maxOutputTokens"] = int(max_tokens)
         payload: Dict[str, Any] = {
             "contents": contents,
-            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+            "generationConfig": gen_cfg,
         }
         if system_parts:
             payload["systemInstruction"] = {"parts": [{"text": "\n\n".join(system_parts)}]}

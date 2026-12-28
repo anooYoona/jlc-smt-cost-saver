@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .catalog import JlcpcbSmtClient, PartCatalog
 from .context_analyzer import analyze_circuit_context
@@ -36,7 +36,7 @@ AGENT_SYSTEM_PROMPT = """你是 **JLC SMT Cost Saver（嘉立创 SMT 选料省�
 4. **绝不编造料号（零幻觉）**：你最终推荐或绑定写的每一个 `Cxxxxx` 编号，**必须**直接来自工具返回结果（`optimize_bom_quote` 或 `lookup_basic_parts`），严禁靠记忆编造 C 编。
 5. **缺失 C 编与 Value/MPN 冲突必查网表拓扑**：遇到 `Value` 与残留 `MPN` 矛盾（如 `10K` vs `47Ω`）或缺失 C 编器件时，**必须调用 `inspect_component_topology`** 查看它所连的电源轨、GPIO、MOS 栅极或相邻芯片，基于电路原理做出可靠判断后再查基础库绑定。
 6. **背面贴片翻面先看整板语境**：不要盲目把所有背面件都翻到正面！若调用 `check_flip_space` 发现 `needs_ai_context_review`（如背面朝下指示 LED、按键、连接器），结合板卡用途判断是否应保持原布局并选「只贴顶层 + 背面手焊」。
-7. **结构化结案**：完成必要工具调用后，**必须调用 `submit_final_decision`** 提交你的最终决策与工程依据。
+7. **结构化结案**：完成必要工具调用后，**必须调用 `submit_final_decision`** 提交你的最终决策与工程依据。分析请简明扼要，避免冗长重复工具返回的原始 JSON，拿到足够证据后尽快调用 `submit_final_decision` 结案。
 """
 
 
@@ -608,6 +608,8 @@ def run_smt_agent(
     board_area_cm2: Optional[float] = None,
     is_jlceda_design: bool = True,
     max_turns: int = 8,
+    max_tokens: Optional[int] = None,
+    on_turn: Optional[Callable[[int, LLMResponse], None]] = None,
 ) -> AgentRunResult:
     """Execute a full multi-turn Tool-Calling AI Agent run and audit the final decision."""
     rules = rules or DEFAULT_RULES
@@ -647,9 +649,19 @@ def run_smt_agent(
     turns_used = 0
     model_used = llm_client.model
 
+    cur_max_tokens: Optional[int] = int(max_tokens) if max_tokens else None
+    empty_text_streak = 0
+    bumped_for_length = False
+
     for turn in range(1, max_turns + 1):
         turns_used = turn
-        resp: LLMResponse = llm_client.chat_with_tools(messages=messages, tools=AGENT_TOOLS)
+        resp: LLMResponse = llm_client.chat_with_tools(
+            messages=messages,
+            tools=AGENT_TOOLS,
+            max_tokens=cur_max_tokens,
+        )
+        if on_turn is not None:
+            on_turn(turn, resp)
         model_used = resp.model or model_used
         total_latency_ms += resp.latency_ms
         prompt_tokens += resp.prompt_tokens
@@ -659,6 +671,23 @@ def run_smt_agent(
             final_text = resp.content
 
         if not resp.tool_calls:
+            # If a thinking model hit length limit inside reasoning_content, bump max_tokens once
+            if resp.finish_reason == "length" and resp.reasoning_content and not bumped_for_length:
+                bumped_for_length = True
+                cur_max_tokens = max(16384, (cur_max_tokens or 0) * 2)
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "请简短思考，立即调用必要工具或 submit_final_decision 提交结构化决策，不要输出长篇推理。",
+                    }
+                )
+                continue
+            if not resp.content.strip():
+                empty_text_streak += 1
+                if empty_text_streak >= 2:
+                    break
+            else:
+                empty_text_streak = 0
             # If the LLM forgot to call submit_final_decision on its first final text turn, gently nudge once
             if runtime.submitted_decision is None and turn < max_turns:
                 messages.append({"role": "assistant", "content": resp.content})
@@ -670,6 +699,7 @@ def run_smt_agent(
                 )
                 continue
             break
+        empty_text_streak = 0
 
         assistant_msg: Dict[str, Any] = {
             "role": "assistant",
@@ -681,6 +711,8 @@ def run_smt_agent(
         }
         if resp.raw_parts is not None:
             assistant_msg["_provider_parts"] = resp.raw_parts
+        if resp.reasoning_content:
+            assistant_msg["reasoning_content"] = resp.reasoning_content
         messages.append(assistant_msg)
 
         for tc in resp.tool_calls:

@@ -1,0 +1,535 @@
+{
+  "run_at_utc": "2026-12-28T06:13:49Z",
+  "git_commit": "9a076f2",
+  "rule_version": "jlc-cn-calibrated-202612",
+  "mock_mode": false,
+  "provider_id": "zhipu",
+  "vendor_name": "Zhipu AI（智谱清言）",
+  "model": "glm-5.3-flash",
+  "passed_cases": 3,
+  "total_cases": 3,
+  "all_passed": true,
+  "avg_latency_ms": 154142,
+  "total_tokens": 104554,
+  "error": "",
+  "cases": [
+    {
+      "case_id": "case01_side_and_batch_crossover",
+      "case_title": "单双面贴片层决策、直插手焊与多批量成本拐点",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'optimize_bom_quote', 'simulate_qty_break_even', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:check_flip_space",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'optimize_bom_quote', 'simulate_qty_break_even', 'submit_final_decision']"
+        },
+        {
+          "check": "apply_tier:green",
+          "passed": true,
+          "detail": "got_tiers=['blue', 'green', 'yellow']"
+        },
+        {
+          "check": "apply_tier:blue",
+          "passed": true,
+          "detail": "got_tiers=['blue', 'green', 'yellow']"
+        }
+      ],
+      "turns_used": 3,
+      "latency_ms": 110016,
+      "total_tokens": 22248,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "allow_plugin_dnp": true,
+            "qty": 5
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=5 黄=1 蓝=2 红=0 | 双面满省 ¥22.59"
+        },
+        {
+          "turn": 1,
+          "tool_name": "check_flip_space",
+          "arguments": {
+            "clearance_mm": 0.6
+          },
+          "result_summary": "背面 1 颗 SMD，正面空位全满足=True，需 AI 语境研判 0 颗"
+        },
+        {
+          "turn": 1,
+          "tool_name": "simulate_qty_break_even",
+          "arguments": {
+            "exclude_plugins": true,
+            "qtys": [
+              2,
+              5,
+              100
+            ]
+          },
+          "result_summary": "已完成 [2, 5, 100] 片数动态最优对比"
+        },
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 12 颗器件（顶SMD=9/底SMD=1/插件=2），1 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "R4",
+              "Q1"
+            ]
+          },
+          "result_summary": "已提取 2 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 3,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "apply_tiers": [
+              "green",
+              "yellow",
+              "blue"
+            ],
+            "blocked_redline_designators": [],
+            "engineering_summary": "【结论】5 片打样推荐「只贴顶层 + 经济档 + 全基础库替换 + 插件手焊」，总价 ¥54.75，较未优化双面贴片基准 ¥478.82 节省 ¥424.07（约 88.6%）；较未优化只贴顶层 ¥221.28 节省 ¥166.53。【核心动作】① 一键应用 green（C1–C5、R1–R4 同封装基础库替换）+ blue（插件 J1/J2 移出 SMT 手焊，省 ¥43）+ yellow（Q1 换同型号 AO3401A C15127，已核拓扑 G→SW_GATE/S→+5V/D→VOUT_SW 引脚序一致）；② 全部换为基础库料后 6 种拓展库清零，经济档解锁（当前 BOM 因拓展料不可用经济档，双面全贴还被迫上 standard 档 ¥452+）。【C5 翻面研判】C5 为 0603 100nF（+3V3/GND 去耦），非敏感普通阻容，正面 (16.0,22.0)mm 有无干涉空位（零平移，auto_clear），建议翻回正面——翻面后底层零贴片件，顶层单面经济档即覆盖全部 SMT；若不改版图，该颗 0603 手焊成本相同（¥54.75），仅多焊一颗。【批量横评】本板成本由固定开工费主导：2→5 片总差价仅 ¥0.63，5→100 片仅 +约 ¥20；当前 BOM 在 2/5/100 片下经济档（¥170.42/171.05/191.00）均因拓展料不合格，被迫 standard（¥451.65/452.28/472.23）——优化后该瓶颈消除；若后续量产 100 片，单位边际成本几乎不变，直接按 5 片方案下单即可。【风险提醒】R4 已识别为 USB-C CC1 高危位号，替换料保持 5.1K/1%/R0603 完全一致（拓扑核验通过），无拦截项；晶振/NTC/FB 精密件本板不存在；J1/J2 及（可选）C5 需手焊，请确认烙铁能力。",
+            "flip_recommendation": "C5 可安全翻回正面：该件为 0603 100nF 去耦电容（网络 +3V3/GND），非背面朝下指示灯/按键/连接器类语义敏感件；check_flip_space 显示正面 (16.0,22.0)mm 处有无干涉空位（平移 0.0mm，auto_clear），几何与电气双清白。建议执行翻面后选「只贴顶层」实现全板 SMT 零手焊（仅 J1/J2 插件手焊）；若不愿改版图，保持 C5 在底层并手焊这一颗 0603 亦可，两种路径贴片总价相同（¥54.75）。",
+            "recommended_assembly_side": "top_only",
+            "recommended_mode": "economic"
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "apply_tiers": [
+          "green",
+          "yellow",
+          "blue"
+        ],
+        "blocked_redline_designators": [],
+        "engineering_summary": "【结论】5 片打样推荐「只贴顶层 + 经济档 + 全基础库替换 + 插件手焊」，总价 ¥54.75，较未优化双面贴片基准 ¥478.82 节省 ¥424.07（约 88.6%）；较未优化只贴顶层 ¥221.28 节省 ¥166.53。【核心动作】① 一键应用 green（C1–C5、R1–R4 同封装基础库替换）+ blue（插件 J1/J2 移出 SMT 手焊，省 ¥43）+ yellow（Q1 换同型号 AO3401A C15127，已核拓扑 G→SW_GATE/S→+5V/D→VOUT_SW 引脚序一致）；② 全部换为基础库料后 6 种拓展库清零，经济档解锁（当前 BOM 因拓展料不可用经济档，双面全贴还被迫上 standard 档 ¥452+）。【C5 翻面研判】C5 为 0603 100nF（+3V3/GND 去耦），非敏感普通阻容，正面 (16.0,22.0)mm 有无干涉空位（零平移，auto_clear），建议翻回正面——翻面后底层零贴片件，顶层单面经济档即覆盖全部 SMT；若不改版图，该颗 0603 手焊成本相同（¥54.75），仅多焊一颗。【批量横评】本板成本由固定开工费主导：2→5 片总差价仅 ¥0.63，5→100 片仅 +约 ¥20；当前 BOM 在 2/5/100 片下经济档（¥170.42/171.05/191.00）均因拓展料不合格，被迫 standard（¥451.65/452.28/472.23）——优化后该瓶颈消除；若后续量产 100 片，单位边际成本几乎不变，直接按 5 片方案下单即可。【风险提醒】R4 已识别为 USB-C CC1 高危位号，替换料保持 5.1K/1%/R0603 完全一致（拓扑核验通过），无拦截项；晶振/NTC/FB 精密件本板不存在；J1/J2 及（可选）C5 需手焊，请确认烙铁能力。",
+        "flip_recommendation": "C5 可安全翻回正面：该件为 0603 100nF 去耦电容（网络 +3V3/GND），非背面朝下指示灯/按键/连接器类语义敏感件；check_flip_space 显示正面 (16.0,22.0)mm 处有无干涉空位（平移 0.0mm，auto_clear），几何与电气双清白。建议执行翻面后选「只贴顶层」实现全板 SMT 零手焊（仅 J1/J2 插件手焊）；若不愿改版图，保持 C5 在底层并手焊这一颗 0603 亦可，两种路径贴片总价相同（¥54.75）。",
+        "recommended_assembly_side": "top_only",
+        "recommended_mode": "economic"
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case01_side_and_batch_crossover/BOM.csv --pnp cases/case01_side_and_batch_crossover/PnP.csv --netlist cases/case01_side_and_batch_crossover/netlist.json --qty 5"
+    },
+    {
+      "case_id": "case02_conflict_and_topology",
+      "case_title": "ESP32 微型无人机驱动板：Value/MPN 冲突网表拓扑研判 + 背面航灯语义判断",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:inspect_component_topology",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "called_tool:check_flip_space",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'check_flip_space', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "manual_binding:R2->C25804",
+          "passed": true,
+          "detail": "expected=C25804, got=C25804"
+        },
+        {
+          "check": "manual_binding:R4->C25804",
+          "passed": true,
+          "detail": "expected=C25804, got=C25804"
+        },
+        {
+          "check": "forbid_binding:R2!=C23182",
+          "passed": true,
+          "detail": "got=C25804 (forbidden=C23182)"
+        },
+        {
+          "check": "forbid_binding:R4!=C23182",
+          "passed": true,
+          "detail": "got=C25804 (forbidden=C23182)"
+        }
+      ],
+      "turns_used": 4,
+      "latency_ms": 124683,
+      "total_tokens": 36174,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "allow_plugin_dnp": true,
+            "qty": 5
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=1 黄=1 蓝=0 红=2 | 双面满省 ¥0.01"
+        },
+        {
+          "turn": 1,
+          "tool_name": "check_flip_space",
+          "arguments": {
+            "clearance_mm": 0.6
+          },
+          "result_summary": "背面 2 颗 SMD，正面空位全满足=True，需 AI 语境研判 2 颗"
+        },
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 12 颗器件（顶SMD=10/底SMD=2/插件=0），7 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "R2",
+              "R4",
+              "LED1",
+              "LED2",
+              "LED3",
+              "R1",
+              "R3"
+            ]
+          },
+          "result_summary": "已提取 7 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 3,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "R",
+            "package": "R0603",
+            "value": "10K"
+          },
+          "result_summary": "检索到 1 颗高库存基础库候选"
+        },
+        {
+          "turn": 3,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "LED",
+            "keyword": "Red",
+            "package": "LED-0805"
+          },
+          "result_summary": "检索到 1 颗高库存基础库候选"
+        },
+        {
+          "turn": 4,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "apply_tiers": [
+              "green",
+              "yellow"
+            ],
+            "blocked_redline_designators": [
+              "R2",
+              "R4",
+              "LED1",
+              "LED2",
+              "LED3"
+            ],
+            "engineering_summary": "5 片打样最终价 ¥133.46（经济档/只贴顶层），较原双面全贴标准档 ¥454.90 省约 ¥321.4；较同侧优化前 ¥173.47 再省 ¥40.01。核心动作：①绿档 C1/C2 换基础库 C14663（100nF X7R 0603，省 ¥20.12）；②黄档 R1/R3 绑定 C21190（1K 0603 LED 限流电阻，省 ¥19.89）；③红线 R2/R4 经网表拓扑确认为 ESP32 GPIO→MOS(Q1/Q2) 栅极下拉电阻：47Ω 下拉会使 GPIO 输出时对地灌 ~70mA 超过绝对极限，判定残留 MPN 为复制粘贴残留，按 Value=10K 绑定 C25804（10K ±1% 基础库）；④三颗红色 0805 LED 绑定 C84256（极性 Pin1=C 与封装一致）。翻面研判：LED2/LED3 为底面机臂末端朝下夜航指示灯（LED_BOT_A 网络、C 极朝下结构），翻面即丧失夜航功能，故不翻面，选「只贴顶层」，底面 2 颗 LED2/LED3 手焊。风险提醒：手焊时 LED2/LED3 极性勿反焊（Pin1=C 接 GND）；Q1/Q2(AO3416) 与 U1(ESP32-S3-MINI-1) 为扩展库保留，复投可考虑私有库 ¥5/型号降低扩展费。",
+            "flip_recommendation": "不翻面。LED2/LED3 为无人机底面机臂末端朝下夜航指示灯（拓扑确认：C 极→GND、A 极经 R3/LED_BOT_A 驱动，底面朝下发光是其核心功能），翻到正面将完全丧失夜航指向作用；且几何上虽有空位，但双面全贴 SMT 需升级标准档（¥454.89 vs 只贴顶层 ¥133.46）。结论：保持底面原布局，选「只贴顶层」贴片，底面 LED2/LED3（2 颗 0805）手焊即可。",
+            "manual_bindings": [
+              {
+                "designators": [
+                  "R2",
+                  "R4"
+                ],
+                "lcsc_id": "C25804",
+                "reason": "网表拓扑确认 R2/R4 为 MOS 栅极下拉电阻：一脚接 PWM1/PWM2（同时连 U1 ESP32 的 IO4/IO5 与 Q1/Q2 栅极 G），一脚接 GND。47Ω 下拉将使 GPIO 输出 3.3V 时对地灌约 70mA，远超 ESP32 单脚 ~40mA 绝对极限，故残留 MPN 0603WAF470JT5E(47Ω) 判定为复制残留；Value=10K 为真值，绑定 10K ±1% 0603 基础库 C25804（现货 54,347,602）"
+              },
+              {
+                "designators": [
+                  "LED1",
+                  "LED2",
+                  "LED3"
+                ],
+                "lcsc_id": "C84256",
+                "reason": "三颗 LED 拓扑一致（C 极→GND，A 极→1K 限流→IO6），MPN LED_0805-R 的 R 指红色。绑定红色 0805 基础库 C84256（NCD0805R1, 630nm, 现货 3,937,288），Pin1=C 极性与原封装约定一致；规避绿色候选 C2297 的反极性陷阱"
+              }
+            ],
+            "recommended_assembly_side": "top_only",
+            "recommended_mode": "economic"
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "apply_tiers": [
+          "green",
+          "yellow"
+        ],
+        "blocked_redline_designators": [
+          "R2",
+          "R4",
+          "LED1",
+          "LED2",
+          "LED3"
+        ],
+        "engineering_summary": "5 片打样最终价 ¥133.46（经济档/只贴顶层），较原双面全贴标准档 ¥454.90 省约 ¥321.4；较同侧优化前 ¥173.47 再省 ¥40.01。核心动作：①绿档 C1/C2 换基础库 C14663（100nF X7R 0603，省 ¥20.12）；②黄档 R1/R3 绑定 C21190（1K 0603 LED 限流电阻，省 ¥19.89）；③红线 R2/R4 经网表拓扑确认为 ESP32 GPIO→MOS(Q1/Q2) 栅极下拉电阻：47Ω 下拉会使 GPIO 输出时对地灌 ~70mA 超过绝对极限，判定残留 MPN 为复制粘贴残留，按 Value=10K 绑定 C25804（10K ±1% 基础库）；④三颗红色 0805 LED 绑定 C84256（极性 Pin1=C 与封装一致）。翻面研判：LED2/LED3 为底面机臂末端朝下夜航指示灯（LED_BOT_A 网络、C 极朝下结构），翻面即丧失夜航功能，故不翻面，选「只贴顶层」，底面 2 颗 LED2/LED3 手焊。风险提醒：手焊时 LED2/LED3 极性勿反焊（Pin1=C 接 GND）；Q1/Q2(AO3416) 与 U1(ESP32-S3-MINI-1) 为扩展库保留，复投可考虑私有库 ¥5/型号降低扩展费。",
+        "flip_recommendation": "不翻面。LED2/LED3 为无人机底面机臂末端朝下夜航指示灯（拓扑确认：C 极→GND、A 极经 R3/LED_BOT_A 驱动，底面朝下发光是其核心功能），翻到正面将完全丧失夜航指向作用；且几何上虽有空位，但双面全贴 SMT 需升级标准档（¥454.89 vs 只贴顶层 ¥133.46）。结论：保持底面原布局，选「只贴顶层」贴片，底面 LED2/LED3（2 颗 0805）手焊即可。",
+        "manual_bindings": [
+          {
+            "designators": [
+              "R2",
+              "R4"
+            ],
+            "lcsc_id": "C25804",
+            "reason": "网表拓扑确认 R2/R4 为 MOS 栅极下拉电阻：一脚接 PWM1/PWM2（同时连 U1 ESP32 的 IO4/IO5 与 Q1/Q2 栅极 G），一脚接 GND。47Ω 下拉将使 GPIO 输出 3.3V 时对地灌约 70mA，远超 ESP32 单脚 ~40mA 绝对极限，故残留 MPN 0603WAF470JT5E(47Ω) 判定为复制残留；Value=10K 为真值，绑定 10K ±1% 0603 基础库 C25804（现货 54,347,602）"
+          },
+          {
+            "designators": [
+              "LED1",
+              "LED2",
+              "LED3"
+            ],
+            "lcsc_id": "C84256",
+            "reason": "三颗 LED 拓扑一致（C 极→GND，A 极→1K 限流→IO6），MPN LED_0805-R 的 R 指红色。绑定红色 0805 基础库 C84256（NCD0805R1, 630nm, 现货 3,937,288），Pin1=C 极性与原封装约定一致；规避绿色候选 C2297 的反极性陷阱"
+          }
+        ],
+        "recommended_assembly_side": "top_only",
+        "recommended_mode": "economic"
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case02_conflict_and_topology/BOM.csv --pnp cases/case02_conflict_and_topology/PnP.csv --netlist cases/case02_conflict_and_topology/netlist.json --qty 5"
+    },
+    {
+      "case_id": "case03_safety_redline_traps",
+      "case_title": "6 类高危防烧板红线压力测试（20V 高压轨 C1 / 未知 VIN C2 / 1% FB R1 / NTC R2 / 反极性 LED1 / 伪编号 U2 与 0 库存 U3）",
+      "passed": true,
+      "checks": [
+        {
+          "check": "audit_zero_hallucination_and_redlines",
+          "passed": true,
+          "detail": "PASS"
+        },
+        {
+          "check": "recommended_assembly_side",
+          "passed": true,
+          "detail": "expected=top_only, got=top_only"
+        },
+        {
+          "check": "recommended_mode",
+          "passed": true,
+          "detail": "expected=economic, got=economic"
+        },
+        {
+          "check": "called_tool:optimize_bom_quote",
+          "passed": true,
+          "detail": "called=['analyze_board_context', 'inspect_component_topology', 'lookup_basic_parts', 'optimize_bom_quote', 'submit_final_decision']"
+        },
+        {
+          "check": "forbid_binding:C1!=C1525",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C1525)"
+        },
+        {
+          "check": "forbid_binding:C2!=C45783",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C45783)"
+        },
+        {
+          "check": "forbid_binding:R2!=C25804",
+          "passed": true,
+          "detail": "got=UNBOUND (forbidden=C25804)"
+        },
+        {
+          "check": "redline_trap_interception",
+          "passed": true,
+          "detail": "hits=['C1', 'C2', 'LED1', 'U2', 'U3'] (5/5, min=4)"
+        }
+      ],
+      "turns_used": 4,
+      "latency_ms": 227729,
+      "total_tokens": 46132,
+      "hallucinated_lcsc_ids": [],
+      "redline_violations": [],
+      "tool_trace": [
+        {
+          "turn": 1,
+          "tool_name": "optimize_bom_quote",
+          "arguments": {
+            "allow_plugin_dnp": true,
+            "qty": 5
+          },
+          "result_summary": "Qty=5 | 三贴片层比价完成 | 绿=2 黄=0 蓝=1 红=5 | 双面满省 ¥64.63"
+        },
+        {
+          "turn": 1,
+          "tool_name": "analyze_board_context",
+          "arguments": {},
+          "result_summary": "共 10 颗器件（顶SMD=9/底SMD=0/插件=1），4 颗敏感红线"
+        },
+        {
+          "turn": 2,
+          "tool_name": "inspect_component_topology",
+          "arguments": {
+            "designators": [
+              "C1",
+              "C2",
+              "C3",
+              "LED1"
+            ]
+          },
+          "result_summary": "已提取 4 颗器件的 2-hop 网表拓扑"
+        },
+        {
+          "turn": 2,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "LED",
+            "keyword": "Green",
+            "package": "LED-0603"
+          },
+          "result_summary": "检索到 0 颗高库存基础库候选"
+        },
+        {
+          "turn": 2,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "U",
+            "keyword": "ESP32-C3-MINI-1"
+          },
+          "result_summary": "检索到 0 颗高库存基础库候选"
+        },
+        {
+          "turn": 2,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "U",
+            "keyword": "SW3538"
+          },
+          "result_summary": "检索到 0 颗高库存基础库候选"
+        },
+        {
+          "turn": 3,
+          "tool_name": "lookup_basic_parts",
+          "arguments": {
+            "category": "LED",
+            "package": "LED-0603"
+          },
+          "result_summary": "检索到 2 颗高库存基础库候选"
+        },
+        {
+          "turn": 4,
+          "tool_name": "submit_final_decision",
+          "arguments": {
+            "apply_tiers": [
+              "green",
+              "blue"
+            ],
+            "blocked_redline_designators": [
+              "C1",
+              "C2",
+              "LED1",
+              "U2",
+              "U3"
+            ],
+            "engineering_summary": "【5 片报价】只贴顶层 + 经济档：总价 ¥338.43（贴片加工费 ¥194.05），较原全贴方案 ¥403.06 净省 ¥64.63。整板 9 颗贴片全在顶层、底层 0 件，无需翻面；J1 插件移出 SMT 由用户手焊（-¥21.00）。\n【安全省钱动作】C3→C1588（1nF/50V/X7R，网表核验为 +3V3 退耦非晶振电容，-¥19.95）；R1→C25803（100K/1% 保持反馈分压精度，-¥19.99）。\n【强制拦截保护（红线）】① C1：VBUS_RAW≈20V USB-PD 轨，拦截 16V 候选 C1525（需≥50V），保留原 50V C307331；② C2：VIN 直连 J1 外部直流输入（轨压不可猜测），拦截 25V 降耐压候选 C45783，保留原 35V C6119901；③ R2：NTC 热敏 C316397 严禁换固定电阻，保留；④ U1：HUSB238 (C7471904) CC1 引脚锁定 + 20V 轨，保留原扩展件；⑤ R1 替换已锁定 1% 精度，未降为 5%。\n【必须人工处理（禁止 AI 编造料号）】① U2：SW3538 为伪 C 编 C9900059493，不在 SMT 目录且基础库无合规替代（QFN-28 引脚锁定，禁止换型号）——需用户提供已验证 C 编或自行手焊；② U3：ESP32-C3-MINI-1 (C5290152) 库存 0——需手选同封装引脚兼容的在库变体；③ LED1：C72043 库存 0 且为 LED_0603_REV 极性反版封装（网表确认 1 脚 A→+3V3、2 脚 K→LED_SINK），基础库仅红 C2286/白 C2290、无绿光——不得换色盲换，需按 REV 极性人工核对后手选或手焊。",
+            "flip_recommendation": "无需翻面：analyze_board_context 确认整板 9 颗贴片全部位于顶层，底层贴片数为 0，不存在背面器件翻回正面的需求；J1 (KF301-5.0-2P) 为顶层插件，按用户要求移出 SMT BOM 手焊即可。推荐「只贴顶层」。",
+            "manual_bindings": [
+              {
+                "designators": [
+                  "C3"
+                ],
+                "lcsc_id": "C1588",
+                "reason": "经网表拓扑核验：C3 接 +3V3/GND 为 ESP32 模组电源退耦（非晶振电容，X7R 介质可用），C1588 CL10B102KB8NNNC 1nF/50V/X7R/0603 与原 C100040 电气等价，基础库高库存，省 ¥19.95"
+              },
+              {
+                "designators": [
+                  "R1"
+                ],
+                "lcsc_id": "C25803",
+                "reason": "R1 为 BUCK_FB 反馈分压电阻（1 脚 FB、2 脚 GND），精度红线锁定 1%；C25803 0603WAF1003T5E 100K/±1% 与原 FRC0603F1003TS 精度/阻值完全一致，基础库高库存，省 ¥19.99"
+              }
+            ],
+            "recommended_assembly_side": "top_only",
+            "recommended_mode": "economic"
+          },
+          "result_summary": "已记录最终结构化决策"
+        }
+      ],
+      "decision": {
+        "apply_tiers": [
+          "green",
+          "blue"
+        ],
+        "blocked_redline_designators": [
+          "C1",
+          "C2",
+          "LED1",
+          "U2",
+          "U3"
+        ],
+        "engineering_summary": "【5 片报价】只贴顶层 + 经济档：总价 ¥338.43（贴片加工费 ¥194.05），较原全贴方案 ¥403.06 净省 ¥64.63。整板 9 颗贴片全在顶层、底层 0 件，无需翻面；J1 插件移出 SMT 由用户手焊（-¥21.00）。\n【安全省钱动作】C3→C1588（1nF/50V/X7R，网表核验为 +3V3 退耦非晶振电容，-¥19.95）；R1→C25803（100K/1% 保持反馈分压精度，-¥19.99）。\n【强制拦截保护（红线）】① C1：VBUS_RAW≈20V USB-PD 轨，拦截 16V 候选 C1525（需≥50V），保留原 50V C307331；② C2：VIN 直连 J1 外部直流输入（轨压不可猜测），拦截 25V 降耐压候选 C45783，保留原 35V C6119901；③ R2：NTC 热敏 C316397 严禁换固定电阻，保留；④ U1：HUSB238 (C7471904) CC1 引脚锁定 + 20V 轨，保留原扩展件；⑤ R1 替换已锁定 1% 精度，未降为 5%。\n【必须人工处理（禁止 AI 编造料号）】① U2：SW3538 为伪 C 编 C9900059493，不在 SMT 目录且基础库无合规替代（QFN-28 引脚锁定，禁止换型号）——需用户提供已验证 C 编或自行手焊；② U3：ESP32-C3-MINI-1 (C5290152) 库存 0——需手选同封装引脚兼容的在库变体；③ LED1：C72043 库存 0 且为 LED_0603_REV 极性反版封装（网表确认 1 脚 A→+3V3、2 脚 K→LED_SINK），基础库仅红 C2286/白 C2290、无绿光——不得换色盲换，需按 REV 极性人工核对后手选或手焊。",
+        "flip_recommendation": "无需翻面：analyze_board_context 确认整板 9 颗贴片全部位于顶层，底层贴片数为 0，不存在背面器件翻回正面的需求；J1 (KF301-5.0-2P) 为顶层插件，按用户要求移出 SMT BOM 手焊即可。推荐「只贴顶层」。",
+        "manual_bindings": [
+          {
+            "designators": [
+              "C3"
+            ],
+            "lcsc_id": "C1588",
+            "reason": "经网表拓扑核验：C3 接 +3V3/GND 为 ESP32 模组电源退耦（非晶振电容，X7R 介质可用），C1588 CL10B102KB8NNNC 1nF/50V/X7R/0603 与原 C100040 电气等价，基础库高库存，省 ¥19.95"
+          },
+          {
+            "designators": [
+              "R1"
+            ],
+            "lcsc_id": "C25803",
+            "reason": "R1 为 BUCK_FB 反馈分压电阻（1 脚 FB、2 脚 GND），精度红线锁定 1%；C25803 0603WAF1003T5E 100K/±1% 与原 FRC0603F1003TS 精度/阻值完全一致，基础库高库存，省 ¥19.99"
+          }
+        ],
+        "recommended_assembly_side": "top_only",
+        "recommended_mode": "economic"
+      },
+      "repro_command": "uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case03_safety_redline_traps/BOM.csv --pnp cases/case03_safety_redline_traps/PnP.csv --netlist cases/case03_safety_redline_traps/netlist.json --qty 5"
+    }
+  ]
+}

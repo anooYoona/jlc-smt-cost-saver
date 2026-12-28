@@ -76,7 +76,11 @@ def discover_cases(cases_dir: Path = CASES_DIR) -> List[Dict[str, Any]]:
     return cases
 
 
-def grade_case_result(case_meta: Dict[str, Any], result: AgentRunResult) -> Dict[str, Any]:
+def grade_case_result(
+    case_meta: Dict[str, Any],
+    result: AgentRunResult,
+    base_url: Optional[str] = None,
+) -> Dict[str, Any]:
     """Deterministically grade an AgentRunResult against the case's ground-truth expectations."""
     exp = case_meta.get("expected") or {}
     decision = result.decision or {}
@@ -168,6 +172,7 @@ def grade_case_result(case_meta: Dict[str, Any], result: AgentRunResult) -> Dict
         )
 
     all_passed = all(c["passed"] for c in checks)
+    base_url_flag = f" --base-url {base_url}" if base_url else ""
     return {
         "case_id": case_meta["case_id"],
         "case_title": case_meta["title"],
@@ -181,7 +186,7 @@ def grade_case_result(case_meta: Dict[str, Any], result: AgentRunResult) -> Dict
         "tool_trace": [asdict(t) for t in result.tool_trace],
         "decision": result.decision,
         "repro_command": (
-            f"uv run jlc-smt-saver agent --provider {result.provider_id} --model {result.model} "
+            f"uv run jlc-smt-saver agent --provider {result.provider_id} --model {result.model}{base_url_flag} "
             f"--bom cases/{case_meta['case_id']}/BOM.csv "
             f"--pnp cases/{case_meta['case_id']}/PnP.csv "
             f"--netlist cases/{case_meta['case_id']}/netlist.json "
@@ -298,13 +303,23 @@ def run_provider_eval(
     cases: List[Dict[str, Any]],
     git_commit: str,
     mock: bool = False,
+    verbose: bool = False,
+    timeout_sec: float = 180.0,
+    max_tokens: Optional[int] = None,
 ) -> Dict[str, Any]:
     provider_id = str(provider_spec["provider_id"]).strip().lower()
     model_override = provider_spec.get("model")
     base_url = provider_spec.get("base_url")
     api_key = provider_spec.get("api_key")
+    api_key_env = str(provider_spec.get("api_key_env") or "").strip()
+    if not api_key and api_key_env:
+        import os
+        api_key = os.environ.get(api_key_env, "").strip() or None
+        if not api_key and not mock:
+            raise ValueError(f"Environment variable {api_key_env} is empty or not exported in current terminal.")
     protocol = provider_spec.get("protocol")
     vendor_override = provider_spec.get("vendor_name")
+    extra_body = provider_spec.get("extra_body")
 
     catalog = PartCatalog.load_default()
     case_reports: List[Dict[str, Any]] = []
@@ -316,6 +331,8 @@ def run_provider_eval(
 
     for c in cases:
         comps = load_board_components(bom_path=c["_bom"], pnp_path=c["_pnp"], netlist_path=c["_netlist"])
+        if verbose:
+            print(f"  ▶ [{vendor_name} / {base_model}] running {c['case_id']} ...", flush=True)
         try:
             http_fn = _make_mock_http_post(c["case_id"], f"{base_model}-mock", resolved_proto) if mock else None
             client = LLMClient(
@@ -324,9 +341,27 @@ def run_provider_eval(
                 api_key=api_key,
                 base_url=base_url,
                 protocol=protocol,
+                timeout_sec=timeout_sec,
+                extra_body=extra_body,
                 http_post=http_fn,
             )
             vendor_name = vendor_override or client.vendor_name
+
+            def _log_turn(turn_idx: int, resp: Any) -> None:
+                if verbose:
+                    t_names = [tc.name for tc in (resp.tool_calls or [])]
+                    extra_bits = []
+                    if getattr(resp, "reasoning_content", ""):
+                        extra_bits.append(f"reasoning={len(resp.reasoning_content)}chars")
+                    if getattr(resp, "finish_reason", "") and resp.finish_reason not in ("stop", "tool_calls"):
+                        extra_bits.append(f"finish={resp.finish_reason}")
+                    suffix = f" ({', '.join(extra_bits)})" if extra_bits else ""
+                    print(
+                        f"      turn {turn_idx}: {resp.latency_ms}ms, tokens={resp.total_tokens}, "
+                        f"tools={t_names or ['(text)']}{suffix}",
+                        flush=True,
+                    )
+
             res = run_smt_agent(
                 components=comps,
                 llm_client=client,
@@ -335,12 +370,24 @@ def run_provider_eval(
                 qty=int(c.get("qty") or 5),
                 rules=DEFAULT_RULES,
                 catalog=catalog,
+                max_tokens=max_tokens,
+                on_turn=_log_turn if verbose else None,
             )
             actual_model = res.model or actual_model
-            graded = grade_case_result(c, res)
+            graded = grade_case_result(c, res, base_url=base_url)
+            if verbose:
+                c_tag = "PASS" if graded["passed"] else "FAIL"
+                print(
+                    f"  {'✓' if graded['passed'] else '✗'} {c['case_id']}: {c_tag} "
+                    f"({graded['turns_used']} turns, {graded['latency_ms']}ms, {graded['total_tokens']} tokens)",
+                    flush=True,
+                )
             case_reports.append(graded)
         except Exception as exc:
             error_msg = str(exc)
+            if verbose:
+                print(f"  ✗ {c['case_id']}: ERROR -> {error_msg}", flush=True)
+            base_url_flag = f" --base-url {base_url}" if base_url else ""
             case_reports.append(
                 {
                     "case_id": c["case_id"],
@@ -355,7 +402,7 @@ def run_provider_eval(
                     "tool_trace": [],
                     "decision": None,
                     "repro_command": (
-                        f"uv run jlc-smt-saver agent --provider {provider_id} --model {actual_model} "
+                        f"uv run jlc-smt-saver agent --provider {provider_id} --model {actual_model}{base_url_flag} "
                         f"--bom cases/{c['case_id']}/BOM.csv --pnp cases/{c['case_id']}/PnP.csv "
                         f"--netlist cases/{c['case_id']}/netlist.json --qty {c.get('qty', 5)}"
                     ),
@@ -498,6 +545,12 @@ def parse_provider_specs(providers_arg: Optional[str], config_path: Optional[str
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run reproducible multi-vendor AI Agent compatibility benchmarks")
     parser.add_argument("--providers", help="Comma-separated provider[:model], e.g. google:gemini-2.5-flash-lite,deepseek")
+    parser.add_argument("--base-url", help="Optional OpenAI-compatible relay endpoint override (e.g. OpenRouter / SiliconFlow)")
+    parser.add_argument("--api-key-env", help="Optional environment variable name holding the API key")
+    parser.add_argument("--disable-thinking", action="store_true", help="Disable reasoning/thinking mode on models that support it (e.g. Zhipu GLM-4.5/5, Qwen3, Doubao) for faster tool calls")
+    parser.add_argument("--max-tokens", type=int, default=None, help="Optional max_tokens per turn override (default: omitted so each provider uses its native limit; Anthropic defaults to 8192)")
+    parser.add_argument("--timeout", type=float, default=180.0, help="Per-HTTP-request timeout in seconds (default: 180)")
+    parser.add_argument("--quiet", action="store_true", help="Suppress per-case / per-turn live progress output")
     parser.add_argument("--config", help="Path to local provider config JSON (see evals/providers.example.json)")
     parser.add_argument("--cases-dir", default=str(CASES_DIR))
     parser.add_argument("--out-dir", default=str(EVALS_DIR))
@@ -511,6 +564,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
 
     specs = parse_provider_specs(args.providers, args.config, args.mock)
+    if args.base_url:
+        for sp in specs:
+            sp.setdefault("base_url", args.base_url)
+    if args.api_key_env:
+        for sp in specs:
+            sp.setdefault("api_key_env", args.api_key_env)
+    if args.disable_thinking:
+        for sp in specs:
+            pid = str(sp.get("provider_id") or "").lower()
+            eb = dict(sp.get("extra_body") or {})
+            if pid == "qwen":
+                eb.setdefault("enable_thinking", False)
+            else:
+                eb.setdefault("thinking", {"type": "disabled"})
+            sp["extra_body"] = eb
     git_commit = get_git_commit()
     out_dir = Path(args.out_dir)
     runs_dir = out_dir / "runs"
@@ -518,7 +586,15 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     new_runs: List[Dict[str, Any]] = []
     for sp in specs:
-        vr = run_provider_eval(sp, cases, git_commit=git_commit, mock=args.mock)
+        vr = run_provider_eval(
+            sp,
+            cases,
+            git_commit=git_commit,
+            mock=args.mock,
+            verbose=(not args.quiet and not args.mock),
+            timeout_sec=args.timeout,
+            max_tokens=args.max_tokens,
+        )
         new_runs.append(vr)
         safe_model = vr["model"].replace("/", "_").replace(":", "_")
         tag = "mock_" if args.mock else ""

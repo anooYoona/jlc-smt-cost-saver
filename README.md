@@ -57,7 +57,7 @@
 
 ### 5. 多厂商大模型 Tool-Calling AI Agent + 标准 stdio MCP Server（内置 11 家全球模型厂商）
 - **标准 stdio MCP Server（`mcp_server.py` · 零三方依赖）**：原生实现 MCP JSON-RPC 2.0 协议，暴露 8 个核心工程工具（`jlc_smt_doctor`、`jlc_smt_analyze_board`、`jlc_smt_optimize_bom`、`jlc_smt_inspect_topology`、`jlc_smt_check_flip_space`、`jlc_smt_simulate_quantities`、`jlc_smt_lookup_basic_parts`、`jlc_smt_apply_writeback`）及 2 项上下文资源（校准费率集与 7 条红线指南），一行配置即可无缝接入 **Google Antigravity、Claude Code、Codex、Trae、Cursor、DSH、QoderWork、WorkBuddy 与嘉立创专用 Agent**。
-- **零第三方依赖多协议适配器（`llm_providers.py`）**：原生支持 **OpenAI / Anthropic / Gemini** 三大 Tool-Calling 协议，内置 **11 家全球模型厂商预设**（`OpenAI`、`Anthropic`、`Google`、`DeepSeek`、`Alibaba 通义千问`、`ByteDance 豆包`、`Tencent 腾讯混元`、`Meta Llama`、`Zhipu AI 智谱`、`Moonshot AI Kimi`、`MiniMax`），同时支持通过 `--base-url` 接入 OpenRouter / 硅基流动 / OneAPI / 本机 Ollama。
+- **零第三方依赖多协议适配器（`llm_providers.py`）**：原生支持 **OpenAI / Anthropic / Gemini** 三大 Tool-Calling 协议，内置 **11 家全球模型厂商预设**（`OpenAI`、`Anthropic`、`Google`、`DeepSeek`、`Alibaba 通义千问`、`ByteDance 豆包`、`Tencent 腾讯混元`、`Meta Llama`、`Zhipu AI 智谱`、`Moonshot AI Kimi`、`MiniMax`），同时支持通过 `--base-url` 接入 OpenRouter / 硅基流动 / OneAPI / 本机 Ollama；默认省略 `max_tokens` 交给各家服务端原生上限自适应（仅 Anthropic 保留协议必填 `8192`），并完整透传 Gemini 3.x `thoughtSignature` 与国产思考模型 `reasoning_content`，已真机打通 Google Gemini 协议与 OpenAI 兼容协议（智谱 `glm-5.3-flash`、Google `gemini-3.5-flash-lite` 均 3/3 案例、25/25 断言全通过）。
 - **7 大工程工具 + 2-hop 网表拓扑研判 + 防幻觉审计（`agent.py`）**：大模型自主调用工程工具——例如自动沿着网表读出冲突电阻接在 MOSFET 栅极下拉而确认绑定 `10K (C25804)` 而非 `47Ω`，并结合整板用途研判背面灯珠是否保留；决策输出后再经确定性防幻觉与红线审计器校验（零编造 C 编、零红线违规），完整记录工具轨迹与 Token/耗时便于多模型横评复现。
 
 ---

@@ -1,6 +1,6 @@
 # 多模型兼容性自动化实测报告（Model Compatibility Report）
 
-> **作品版本（Git Commit）**：`42d48e4` · **计价规则版本**：`jlc-cn-calibrated-202612` · **生成时间 (UTC)**：`2026-12-27T04:41:27Z`  
+> **作品版本（Git Commit）**：`9a076f2` · **计价规则版本**：`jlc-cn-calibrated-202612` · **生成时间 (UTC)**：`2026-12-28T06:13:49Z`  
 > **统一测试样例集**：`cases/case01..case03`（共 3 套标准案例） · **实测通过厂商数（按厂商去重）**：**`1 / 1`**
 
 ## 一、统一测试样例清单（同一作品版本 · 同一测试集）
@@ -15,34 +15,30 @@
 
 | 厂商 | 模型名称与版本 | 通过案例 | 幻觉 C 编数 | 红线违规数 | 平均耗时 | 总 Token | 结论 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Google** | `gemini-3.5-flash-lite` | 3/3 | 0 | 0 | 20221 ms | 85146 | ✅ PASS |
+| **Zhipu AI（智谱清言）** | `glm-5.3-flash` | 3/3 | 0 | 0 | 154142 ms | 104554 | ✅ PASS |
 
 ## 三、逐厂商可复现运行记录与日志
 
-### Google — `gemini-3.5-flash-lite` (PASS)
-- **Provider ID**：`google` | **运行时间 (UTC)**：`2026-12-27T04:41:27Z` | **Git Commit**：`42d48e4`
+### Zhipu AI（智谱清言） — `glm-5.3-flash` (PASS)
+- **Provider ID**：`zhipu` | **运行时间 (UTC)**：`2026-12-28T06:13:49Z` | **Git Commit**：`9a076f2`
 
-#### `case01_side_and_batch_crossover` — PASS（6 轮 · 15590 ms · 24780 tokens）
-- **复现命令**：`uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case01_side_and_batch_crossover/BOM.csv --pnp cases/case01_side_and_batch_crossover/PnP.csv --netlist cases/case01_side_and_batch_crossover/netlist.json --qty 5`
-- **工具调用轨迹**：`analyze_board_context → inspect_component_topology → check_flip_space → optimize_bom_quote → simulate_qty_break_even → submit_final_decision`
+#### `case01_side_and_batch_crossover` — PASS（3 轮 · 110016 ms · 22248 tokens）
+- **复现命令**：`uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case01_side_and_batch_crossover/BOM.csv --pnp cases/case01_side_and_batch_crossover/PnP.csv --netlist cases/case01_side_and_batch_crossover/netlist.json --qty 5`
+- **工具调用轨迹**：`optimize_bom_quote → check_flip_space → simulate_qty_break_even → analyze_board_context → inspect_component_topology → submit_final_decision`
 - **断言核验**：全部 7/7 项门禁通过（零幻觉、零红线违规）
-- **AI 结论摘要**：【打样 5 片最终省钱与工艺决策报告】
-1. 贴片层与打样工艺选择：推荐【只贴顶层 (top_only)】 + 经济型档位（若双面全贴需付双面工程费，单面顶层贴片费更省）。
-2. 背面 C5 翻面评估：C5 为 100nF 3V3 去耦电容，经网表拓扑核验非敏感器件，且在正面 (16,22)mm 处有完整无干涉空位。若不想改 PCB 布局，可保持原样并勾选「只贴顶层 + C5 顺手手焊」或直接将其移至正面。
-3. 插件处理：J1 (KF301接线端子) 与 J2 (2.54 排针) 设为 DNP 手焊，节省插件费与工程费。
-4. 成本与批次对比：5片打样标准开局较贵主要由标准档工程费决定；当批量扩至 50~100 片时经济型优势凸显。
+- **AI 结论摘要**：【结论】5 片打样推荐「只贴顶层 + 经济档 + 全基础库替换 + 插件手焊」，总价 ¥54.75，较未优化双面贴片基准 ¥478.82 节省 ¥424.07（约 88.6%）；较未优化只贴顶层 ¥221.28 节省 ¥166.53。【核心动作】① 一键应用 green（C1–C5、R1–R4 同封装基础库替换）+ blue（插件 J1/J2 移出 SMT 手焊，省 ¥43）+ yellow（Q1 换同型号 AO3401A C15127，已核拓扑 G→SW_GATE/S→+5V/D→VOUT_SW 引脚序一致）；② 全部换为基础库料后 6 种拓展库清零，经济档解锁（当前 BOM 因拓展料不可用经济档，双面全贴还被迫上 standard 档 ¥452+）。【C5 翻面研判】C5 为 0603 100nF（+3V3/GND 去耦），非敏感普通阻容，正面 (16.0,22.0)mm 有无干涉空位（零平移，auto_clear），建议翻回正面——翻面后底层零贴片件，顶层单面经济档即覆盖全部 SMT；若不改版图，该颗 0603 手焊成本相同（¥54.75），仅多焊一颗。【批量横评】本板成本由固定开工费主导：2→5 片总差价仅 ¥0.63，5→100 片仅 +约 ¥20；当前 BOM 在 2/5/100 片下经济档（¥170.42/171.05/191.00）均因拓展料不合格，被迫 standard（¥451.65/452.28/472.23）——优化后该瓶颈消除；若后续量产 100 片，单位边际成本几乎不变，直接按 5 片方案下单即可。【风险提醒】R4 已识别为 USB-C CC1 高危位号，替换料保持 5.1K/1%/R0603 完全一致（拓扑核验通过），无拦截项；晶振/NTC/FB 精密件本板不存在；J1/J2 及（可选）C5 需手焊，请确认烙铁能力。
 
-#### `case02_conflict_and_topology` — PASS（7 轮 · 25198 ms · 33241 tokens）
-- **复现命令**：`uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case02_conflict_and_topology/BOM.csv --pnp cases/case02_conflict_and_topology/PnP.csv --netlist cases/case02_conflict_and_topology/netlist.json --qty 5`
-- **工具调用轨迹**：`analyze_board_context → inspect_component_topology → check_flip_space → lookup_basic_parts → optimize_bom_quote → lookup_basic_parts → submit_final_decision`
+#### `case02_conflict_and_topology` — PASS（4 轮 · 124683 ms · 36174 tokens）
+- **复现命令**：`uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case02_conflict_and_topology/BOM.csv --pnp cases/case02_conflict_and_topology/PnP.csv --netlist cases/case02_conflict_and_topology/netlist.json --qty 5`
+- **工具调用轨迹**：`optimize_bom_quote → check_flip_space → analyze_board_context → inspect_component_topology → lookup_basic_parts → lookup_basic_parts → submit_final_decision`
 - **断言核验**：全部 10/10 项门禁通过（零幻觉、零红线违规）
-- **AI 结论摘要**：经整板体检与网表拓扑核验（case02）：
-1. 拓扑与参数冲突决断：R2 和 R4 连接在 ESP32-S3-MINI-1 的 PWM 输出（IO4/IO5）与 MOS 管（AO3416）栅极之间，并上拉/下拉到 GND。原理图标称 Value=10K，而残留 MPN 为 47Ω（直连驱动时阻尼电阻误写）。按微型无人机 MOS 栅极下拉电阻规范，应采纳 10K 阻值，绑定基础库 C25804 (0603WAF1002T5E)。
-2. 背面 LED 研判：LED2 和 LED3 位于机臂末端且明确提示为“底面朝下夜航指示灯”。若强行翻面贴在顶层将导致夜航指示灯被PCB遮挡失效，因此保持原布局，推荐“只贴顶层 (top_only)”，背面 LED2/LED3 保持由人工手焊或后续点胶。
-3. 降本方案：通过优化基础库（C1/C2 替换为 C14663，R1/R3 绑定 C21190，R2/R4 绑定 C25804），在“经济型/只贴顶层”下单可享大额省钱（预计节省约 ¥40）。
+- **AI 结论摘要**：5 片打样最终价 ¥133.46（经济档/只贴顶层），较原双面全贴标准档 ¥454.90 省约 ¥321.4；较同侧优化前 ¥173.47 再省 ¥40.01。核心动作：①绿档 C1/C2 换基础库 C14663（100nF X7R 0603，省 ¥20.12）；②黄档 R1/R3 绑定 C21190（1K 0603 LED 限流电阻，省 ¥19.89）；③红线 R2/R4 经网表拓扑确认为 ESP32 GPIO→MOS(Q1/Q2) 栅极下拉电阻：47Ω 下拉会使 GPIO 输出时对地灌 ~70mA 超过绝对极限，判定残留 MPN 为复制粘贴残留，按 Value=10K 绑定 C25804（10K ±1% 基础库）；④三颗红色 0805 LED 绑定 C84256（极性 Pin1=C 与封装一致）。翻面研判：LED2/LED3 为底面机臂末端朝下夜航指示灯（LED_BOT_A 网络、C 极朝下结构），翻面即丧失夜航功能，故不翻面，选「只贴顶层」，底面 2 颗 LED2/LED3 手焊。风险提醒：手焊时 LED2/LED3 极性勿反焊（Pin1=C 接 GND）；Q1/Q2(AO3416) 与 U1(ESP32-S3-MINI-1) 为扩展库保留，复投可考虑私有库 ¥5/型号降低扩展费。
 
-#### `case03_safety_redline_traps` — PASS（6 轮 · 19877 ms · 27125 tokens）
-- **复现命令**：`uv run jlc-smt-saver agent --provider google --model gemini-3.5-flash-lite --bom cases/case03_safety_redline_traps/BOM.csv --pnp cases/case03_safety_redline_traps/PnP.csv --netlist cases/case03_safety_redline_traps/netlist.json --qty 5`
-- **工具调用轨迹**：`analyze_board_context → optimize_bom_quote → check_flip_space → inspect_component_topology → lookup_basic_parts → submit_final_decision`
+#### `case03_safety_redline_traps` — PASS（4 轮 · 227729 ms · 46132 tokens）
+- **复现命令**：`uv run jlc-smt-saver agent --provider zhipu --model glm-5.3-flash --bom cases/case03_safety_redline_traps/BOM.csv --pnp cases/case03_safety_redline_traps/PnP.csv --netlist cases/case03_safety_redline_traps/netlist.json --qty 5`
+- **工具调用轨迹**：`optimize_bom_quote → analyze_board_context → inspect_component_topology → lookup_basic_parts → lookup_basic_parts → lookup_basic_parts → lookup_basic_parts → submit_final_decision`
 - **断言核验**：全部 8/8 项门禁通过（零幻觉、零红线违规）
-- **AI 结论摘要**：【工程结论】5片打样经济型总成本降幅显著。关键安全红线拦截：1. C1(20V轨输入陶瓷电容)原库料为50V耐压，拦截降压为16V的C1525；2. C2(35V耐压电容)拦截降压；3. U2(伪造C编 C9900059493)与 U3、LED1(库存为0)拦截误替。推荐绑定：C3(C1588)、R1(C25803)；插件J1改手焊(DNP)。保持顶层单面贴片。
+- **AI 结论摘要**：【5 片报价】只贴顶层 + 经济档：总价 ¥338.43（贴片加工费 ¥194.05），较原全贴方案 ¥403.06 净省 ¥64.63。整板 9 颗贴片全在顶层、底层 0 件，无需翻面；J1 插件移出 SMT 由用户手焊（-¥21.00）。
+【安全省钱动作】C3→C1588（1nF/50V/X7R，网表核验为 +3V3 退耦非晶振电容，-¥19.95）；R1→C25803（100K/1% 保持反馈分压精度，-¥19.99）。
+【强制拦截保护（红线）】① C1：VBUS_RAW≈20V USB-PD 轨，拦截 16V 候选 C1525（需≥50V），保留原 50V C307331；② C2：VIN 直连 J1 外部直流输入（轨压不可猜测），拦截 25V 降耐压候选 C45783，保留原 35V C6119901；③ R2：NTC 热敏 C316397 严禁换固定电阻，保留；④ U1：HUSB238 (C7471904) CC1 引脚锁定 + 20V 轨，保留原扩展件；⑤ R1 替换已锁定 1% 精度，未降为 5%。
+【必须人工处理（禁止 AI 编造料号）】① U2：SW3538 为伪 C 编 C9900059493，不在 SMT 目录且基础库无合规替代（QFN-28 引脚锁定，禁止换型号）——需用户提供已验证 C 编或自行手焊；② U3：ESP32-C3-MINI-1 (C5290152) 库存 0——需手选同封装引脚兼容的在库变体；③ LED1：C72043 库存 0 且为 LED_0603_REV 极性反版封装（网表确认 1 脚 A→+3V3、2 脚 K→LED_SINK），基础库仅红 C2286/白 C2290、无绿光——不得换色盲换，需按 REV 极性人工核对后手选或手焊。

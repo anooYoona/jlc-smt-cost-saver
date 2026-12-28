@@ -60,9 +60,11 @@ class TestLLMProvidersAndProtocols(unittest.TestCase):
                 "model": "deepseek-chat",
                 "choices": [
                     {
+                        "finish_reason": "tool_calls",
                         "message": {
                             "role": "assistant",
                             "content": "",
+                            "reasoning_content": "checking BOM quote first",
                             "tool_calls": [
                                 {
                                     "id": "call_1",
@@ -121,12 +123,29 @@ class TestLLMProvidersAndProtocols(unittest.TestCase):
         self.assertEqual(r_oai.tool_calls[0].name, "optimize_bom_quote")
         self.assertEqual(r_oai.tool_calls[0].arguments["qty"], 5)
         self.assertEqual(r_oai.total_tokens, 150)
+        self.assertEqual(r_oai.reasoning_content, "checking BOM quote first")
+        self.assertNotIn("max_tokens", captured["openai"])
+
+        # Second turn back to OpenAI-compatible thinking models must echo reasoning_content
+        oai_msgs2 = msgs + [
+            {
+                "role": "assistant",
+                "content": "",
+                "reasoning_content": r_oai.reasoning_content,
+                "tool_calls": [{"id": "call_1", "name": "optimize_bom_quote", "arguments": {"qty": 5}}],
+            },
+            {"role": "tool", "tool_call_id": "call_1", "name": "optimize_bom_quote", "content": "{}"},
+        ]
+        c_oai.chat_with_tools(oai_msgs2, AGENT_TOOLS)
+        asst_turn = next(m for m in captured["openai"]["messages"] if m["role"] == "assistant")
+        self.assertEqual(asst_turn["reasoning_content"], "checking BOM quote first")
 
         c_ant = LLMClient("anthropic", api_key="sk-ant", http_post=fake_anthropic)
         r_ant = c_ant.chat_with_tools(msgs, AGENT_TOOLS)
         self.assertEqual(r_ant.tool_calls[0].name, "inspect_component_topology")
         self.assertEqual(r_ant.tool_calls[0].arguments["designators"], ["R2"])
         self.assertIn("system", captured["anthropic"])
+        self.assertEqual(captured["anthropic"]["max_tokens"], 8192)
 
         c_gem = LLMClient("google", api_key="fake-gem-key", http_post=fake_gemini)
         r_gem = c_gem.chat_with_tools(msgs, AGENT_TOOLS)
@@ -134,6 +153,7 @@ class TestLLMProvidersAndProtocols(unittest.TestCase):
         self.assertEqual(r_gem.tool_calls[0].arguments["value"], "10K")
         self.assertEqual(r_gem.raw_parts[0]["thoughtSignature"], "sig-abc-123")
         self.assertIn("systemInstruction", captured["gemini"])
+        self.assertNotIn("maxOutputTokens", captured["gemini"]["generationConfig"])
 
         # Second turn back to Gemini must preserve thoughtSignature verbatim
         msgs2 = msgs + [
