@@ -8,12 +8,12 @@
 # 1) 离线自检评测流水线（零网络、零 Key）
 uv run python evals/run_eval.py --mock --out-dir /tmp/jlc_eval_mock
 
-# 2) 使用环境变量里的 API Key 实测单家或多家厂商（支持 provider:model 指定精确模型版本，默认逐轮实时打印进度）
-uv run python evals/run_eval.py --providers google:gemini-3.5-flash-lite,zhipu:glm-5.3-flash
+# 2) 使用环境变量里的 API Key 实测单家或多家厂商（默认使用各家最新 Flash/轻量主力模型，亦支持 provider:model 指定精确版本）
+uv run python evals/run_eval.py --providers google,zhipu
 
 # 3) 通过聚合/中转端点（如 OpenRouter / 硅基流动）或按需控制思考/超时参数运行
 uv run python evals/run_eval.py \
-  --providers meta:meta-llama/llama-3.3-70b-instruct \
+  --providers meta:meta-llama/llama-4-scout \
   --base-url https://openrouter.ai/api/v1/chat/completions \
   --api-key-env OPENROUTER_API_KEY \
   --merge-existing

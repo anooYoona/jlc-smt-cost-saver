@@ -57,7 +57,7 @@ class TestLLMProvidersAndProtocols(unittest.TestCase):
         def fake_openai(url: str, headers: Dict[str, str], payload: Dict[str, Any], _t: float) -> Dict[str, Any]:
             captured["openai"] = payload
             return {
-                "model": "deepseek-chat",
+                "model": "deepseek-flash",
                 "choices": [
                     {
                         "finish_reason": "tool_calls",
@@ -85,7 +85,7 @@ class TestLLMProvidersAndProtocols(unittest.TestCase):
             captured["anthropic"] = payload
             self.assertIn("x-api-key", headers)
             return {
-                "model": "claude-sonnet-4-20250514",
+                "model": "claude-haiku-5-5",
                 "content": [
                     {"type": "text", "text": "Checking topology"},
                     {"type": "tool_use", "id": "toolu_1", "name": "inspect_component_topology", "input": {"designators": ["R2"]}},

@@ -1051,7 +1051,7 @@
       </div>
       <div class="ai-field">
         <label>模型 ID（可自由修改）</label>
-        <input id="aiModel" type="text" placeholder="如 gemini-3.5-flash-lite / deepseek-chat" />
+        <input id="aiModel" type="text" placeholder="如 deepseek-flash / glm-5.3-flash / gemini-helium" />
       </div>
       <div class="ai-field">
         <label>API Key（仅存本机浏览器，不上传他处）</label>
@@ -2460,18 +2460,18 @@
   }
 
   const AI_PRESETS = {
-    google:    { protocol: 'gemini',    model: 'gemini-3.5-flash-lite',     url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent' },
-    deepseek:  { protocol: 'openai',    model: 'deepseek-chat',             url: 'https://api.deepseek.com/v1/chat/completions' },
-    qwen:      { protocol: 'openai',    model: 'qwen-plus',                 url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' },
-    zhipu:     { protocol: 'openai',    model: 'glm-4-plus',                url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions' },
-    moonshot:  { protocol: 'openai',    model: 'kimi-k2-0711-preview',      url: 'https://api.moonshot.cn/v1/chat/completions' },
-    minimax:   { protocol: 'openai',    model: 'MiniMax-Text-01',           url: 'https://api.minimax.chat/v1/chat/completions' },
-    tencent:   { protocol: 'openai',    model: 'hunyuan-turbos-latest',     url: 'https://api.hunyuan.cloud.tencent.com/v1/chat/completions' },
-    doubao:    { protocol: 'openai',    model: 'doubao-1-5-pro-32k-250115', url: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions' },
-    openai:    { protocol: 'openai',    model: 'gpt-4o-mini',               url: 'https://api.openai.com/v1/chat/completions' },
-    anthropic: { protocol: 'anthropic', model: 'claude-sonnet-4-20250514',  url: 'https://api.anthropic.com/v1/messages' },
-    meta:      { protocol: 'openai',    model: 'meta-llama/llama-3.3-70b-instruct', url: 'https://openrouter.ai/api/v1/chat/completions' },
-    custom:    { protocol: 'openai',    model: 'deepseek/deepseek-chat',    url: 'https://openrouter.ai/api/v1/chat/completions' }
+    google:    { protocol: 'gemini',    model: 'gemini-helium',             url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent' },
+    deepseek:  { protocol: 'openai',    model: 'deepseek-flash',            url: 'https://api.deepseek.com/v1/chat/completions' },
+    qwen:      { protocol: 'openai',    model: 'qwen3.8-flash',             url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions' },
+    zhipu:     { protocol: 'openai',    model: 'glm-5.3-flash',             url: 'https://open.bigmodel.cn/api/paas/v4/chat/completions' },
+    moonshot:  { protocol: 'openai',    model: 'kimi-k3.2-flash',           url: 'https://api.moonshot.cn/v1/chat/completions' },
+    minimax:   { protocol: 'openai',    model: 'MiniMax-M3.1-Flash',        url: 'https://api.minimaxi.com/v1/chat/completions' },
+    tencent:   { protocol: 'openai',    model: 'hy4-flash',                 url: 'https://tokenhub.tencentmaas.com/v1/chat/completions' },
+    doubao:    { protocol: 'openai',    model: 'doubao-seed-2-1-lite-260915', url: 'https://ark.cn-beijing.volces.com/api/v3/chat/completions' },
+    openai:    { protocol: 'openai',    model: 'gpt-6-luna',                url: 'https://api.openai.com/v1/chat/completions' },
+    anthropic: { protocol: 'anthropic', model: 'claude-haiku-5-5',          url: 'https://api.anthropic.com/v1/messages' },
+    meta:      { protocol: 'openai',    model: 'meta-llama/llama-4-scout',  url: 'https://openrouter.ai/api/v1/chat/completions' },
+    custom:    { protocol: 'openai',    model: 'deepseek/deepseek-flash',   url: 'https://openrouter.ai/api/v1/chat/completions' }
   };
   const AI_CFG_KEY = 'jlc_smt_saver_ai_cfg_v1';
   let lastAiValidatedPicks = [];

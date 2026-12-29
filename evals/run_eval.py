@@ -11,7 +11,7 @@ Strictly aligns with OSHWHub AI Agent Track Rules 02 & 03:
 
 Usage:
   # Run one or more providers using environment API keys:
-  uv run python evals/run_eval.py --providers google:gemini-2.5-flash-lite,deepseek
+  uv run python evals/run_eval.py --providers google,zhipu,deepseek
 
   # Run from a local gitignored config file (see evals/providers.example.json):
   uv run python evals/run_eval.py --config evals/providers.local.json
@@ -535,16 +535,16 @@ def parse_provider_specs(providers_arg: Optional[str], config_path: Optional[str
         return specs
     if mock:
         return [
-            {"provider_id": "deepseek", "model": "deepseek-chat"},
-            {"provider_id": "google", "model": "gemini-2.5-flash"},
-            {"provider_id": "anthropic", "model": "claude-sonnet-4-20250514"},
+            {"provider_id": "deepseek", "model": "deepseek-flash"},
+            {"provider_id": "google", "model": "gemini-helium"},
+            {"provider_id": "anthropic", "model": "claude-haiku-5-5"},
         ]
     raise ValueError("Provide --providers <p1,p2>, --config <json>, or --mock")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run reproducible multi-vendor AI Agent compatibility benchmarks")
-    parser.add_argument("--providers", help="Comma-separated provider[:model], e.g. google:gemini-2.5-flash-lite,deepseek")
+    parser.add_argument("--providers", help="Comma-separated provider[:model], e.g. google,zhipu,deepseek")
     parser.add_argument("--base-url", help="Optional OpenAI-compatible relay endpoint override (e.g. OpenRouter / SiliconFlow)")
     parser.add_argument("--api-key-env", help="Optional environment variable name holding the API key")
     parser.add_argument("--disable-thinking", action="store_true", help="Disable reasoning/thinking mode on models that support it (e.g. Zhipu GLM-4.5/5, Qwen3, Doubao) for faster tool calls")

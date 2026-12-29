@@ -3,49 +3,49 @@
   "providers": [
     {
       "provider_id": "google",
-      "model": "gemini-2.5-flash"
+      "model": "gemini-helium"
     },
     {
       "provider_id": "deepseek",
-      "model": "deepseek-chat"
+      "model": "deepseek-flash"
     },
     {
       "provider_id": "qwen",
-      "model": "qwen-plus"
+      "model": "qwen3.8-flash"
     },
     {
       "provider_id": "zhipu",
-      "model": "glm-4-plus"
+      "model": "glm-5.3-flash"
     },
     {
       "provider_id": "moonshot",
-      "model": "kimi-k2-0711-preview"
+      "model": "kimi-k3.2-flash"
     },
     {
       "provider_id": "minimax",
-      "model": "MiniMax-Text-01"
+      "model": "MiniMax-M3.1-Flash"
     },
     {
       "provider_id": "tencent",
-      "model": "hunyuan-turbos-latest"
+      "model": "hy4-flash"
     },
     {
       "provider_id": "doubao",
-      "model": "doubao-1-5-pro-32k-250115"
+      "model": "doubao-seed-2-1-lite-260915"
     },
     {
       "provider_id": "openai",
-      "model": "gpt-4o-mini"
+      "model": "gpt-6-luna"
     },
     {
       "provider_id": "anthropic",
-      "model": "claude-sonnet-4-20250514"
+      "model": "claude-haiku-5-5"
     },
     {
       "provider_id": "meta",
       "vendor_name": "Meta（Llama）",
       "base_url": "https://openrouter.ai/api/v1/chat/completions",
-      "model": "meta-llama/llama-3.3-70b-instruct"
+      "model": "meta-llama/llama-4-scout"
     }
   ]
 }

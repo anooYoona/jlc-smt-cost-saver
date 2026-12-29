@@ -9,6 +9,7 @@ QoderWork, WorkBuddy, and JLCEDA's dedicated Agent.
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import tempfile
 from dataclasses import asdict
@@ -590,12 +591,13 @@ def serve_stdio(stdin: Optional[TextIO] = None, stdout: Optional[TextIO] = None)
 
 
 def build_host_mcp_config(repo_root: Optional[Path] = None) -> Dict[str, Any]:
-    """Generate ready-to-paste `mcpServers` config for Claude Code / Codex / Trae / Antigravity / JLC Agent."""
+    """Generate ready-to-paste `mcpServers` config for WorkBuddy / Claude Code / Codex / Trae / Antigravity / JLC Agent."""
     root = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+    uv_bin = shutil.which("uv") or "uv"
     return {
         "mcpServers": {
             SERVER_NAME: {
-                "command": "uv",
+                "command": uv_bin,
                 "args": ["--directory", str(root), "run", "jlc-smt-saver", "mcp"],
             }
         }
