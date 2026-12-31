@@ -431,6 +431,8 @@ class _AgentToolRuntime:
                     "target_mpn": a.target_mpn,
                     "target_stock": a.target_stock,
                     "net_saving_cny": a.estimated_net_saving_cny,
+                    "is_protected": a.is_protected,
+                    "protection_tags": a.protection_tags,
                     "reasons": a.reasons,
                     "rejected_candidates": [
                         {"lcsc_id": rc.lcsc_id, "mpn": rc.mpn, "violations": rc.violations}
@@ -438,20 +440,34 @@ class _AgentToolRuntime:
                     ],
                 }
             )
+        protected_items = [
+            {
+                "designators": a.designators,
+                "lcsc_id": a.original_lcsc or "NO_LCSC",
+                "mpn": a.original_mpn,
+                "tier": a.tier,
+                "protection_tags": a.protection_tags,
+                "reasons": a.reasons,
+            }
+            for a in plan.protected_actions()
+        ]
         payload = {
             "qty": plan.qty,
             "rule_version": plan.rule_version,
+            "recommendation": asdict(plan.recommendation) if plan.recommendation else None,
             "side_comparisons": [asdict(sc) for sc in plan.side_comparisons],
             "baseline_best_mode": plan.baseline_best_mode,
             "full_best_mode": plan.full_best_mode,
             "conservative_savings_cny": plan.conservative_savings,
             "full_savings_cny": plan.full_savings,
+            "protected_items": protected_items,
             "actions": compact_actions,
         }
+        rec_hint = plan.recommendation.summary if plan.recommendation else f"双面满省 ¥{plan.full_savings:.2f}"
         summary = (
-            f"Qty={plan.qty} | 三贴片层比价完成 | 绿={len(plan.actions_by_tier('green'))} "
+            f"Qty={plan.qty} | 绿={len(plan.actions_by_tier('green'))} "
             f"黄={len(plan.actions_by_tier('yellow'))} 蓝={len(plan.actions_by_tier('blue'))} "
-            f"红={len(plan.actions_by_tier('red'))} | 双面满省 ¥{plan.full_savings:.2f}"
+            f"红={len(plan.actions_by_tier('red'))} 保护={len(protected_items)} | {rec_hint}"
         )
         return payload, summary
 
@@ -481,7 +497,33 @@ class _AgentToolRuntime:
             board_area_cm2=self.board_area_cm2,
             is_jlceda_design=self.is_jlceda_design,
         )
-        return {"simulations": rows}, f"已完成 {qtys} 片数动态最优对比"
+        for row in rows:
+            q = int(row["qty"])
+            q_plan = build_optimization_plan(
+                self.components,
+                qty=q,
+                rules=self.rules,
+                catalog=self.catalog,
+                live_client=self.live_client,
+                allow_plugin_dnp=excl,
+                board_area_cm2=self.board_area_cm2,
+                is_jlceda_design=self.is_jlceda_design,
+            )
+            uneconomical = [
+                {
+                    "designators": a.designators,
+                    "original_lcsc": a.original_lcsc,
+                    "reason": a.reasons[0] if a.reasons else "",
+                }
+                for a in q_plan.actions_by_tier("keep")
+                if any("不划算" in v for rej in a.rejected_candidates for v in rej.violations)
+            ]
+            if q_plan.recommendation:
+                row["optimized_assembly_side"] = q_plan.recommendation.assembly_side
+                row["optimized_mode"] = q_plan.recommendation.mode
+                row["optimized_full_total_cny"] = q_plan.recommendation.after_full_total_cny
+            row["uneconomical_replacements_at_qty"] = uneconomical
+        return {"simulations": rows}, f"已完成 {qtys} 片数三贴片层与替料拐点动态求解"
 
     def _tool_lookup_basic(self, args: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
         cat = str(args.get("category") or "").strip().upper()
@@ -580,12 +622,12 @@ def audit_agent_decision(
     if mode not in ("economic", "standard"):
         issues.append(f"无效工艺档位 recommended_mode={mode!r}")
 
-    # Check physical impossibility: economic mode on double-sided 'both' when board has both top & bottom SMD
-    if side == "both" and mode == "economic":
-        both_sc = next((sc for sc in baseline_plan.side_comparisons if sc.assembly_side == "both"), None)
-        if both_sc and both_sc.after_full_mode == "standard":
-            violations.append("both + economic (双面贴片不允许经济型)")
-            issues.append("工艺规则违背：双面贴片 ('both') 无法选择经济型工艺")
+    # Check physical impossibility: economic mode on any side where Economic SMT is hard-blocked
+    if side in ("top_only", "bottom_only", "both") and mode == "economic":
+        chosen_sc = next((sc for sc in baseline_plan.side_comparisons if sc.assembly_side == side), None)
+        if chosen_sc and chosen_sc.after_full_mode == "standard":
+            violations.append(f"{side} + economic (该贴片层存在经济型硬阻断，无法选择经济型)")
+            issues.append(f"工艺规则违背：贴片层 '{side}' 存在经济型硬阻断（如双面贴片/0201/细间距），无法选择经济型工艺")
 
     return AgentAuditResult(
         passed=len(issues) == 0,

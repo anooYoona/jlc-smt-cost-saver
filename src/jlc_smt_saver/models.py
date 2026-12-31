@@ -79,6 +79,7 @@ class NetSensitivity:
                     "TIMING_OR_XTAL",
                     "PD_OR_PROTOCOL_SET",
                     "ESD_OR_USB_DATA",
+                    "THERMISTOR_SENSOR",
                     "MISSING_LCSC",
                 )
             )

@@ -13,6 +13,88 @@ _PITCH_RE = re.compile(r"(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])", re.IGNORECASE)
 _BGA_RE = re.compile(r"\b(?:BGA|WLCSP|LGA|CSP)\b", re.IGNORECASE)
 _THERMAL_TAB_3PIN_RE = re.compile(r"(?:SOT-?89(?:-3)?|SOT-?223|TO-?252|DPAK)", re.IGNORECASE)
 _EXPOSED_PAD_IC_RE = re.compile(r"(?:ESOP|HSOP|HTSSOP|QFN|DFN)[-_]?(\d+)(?:$|[^0-9])", re.IGNORECASE)
+_UNHAND_SOLDERABLE_PKG_RE = re.compile(
+    r"(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF|ESOP|HSOP|HTSSOP)(?:[^A-Z0-9]|$)",
+    re.IGNORECASE,
+)
+_UNHAND_SOLDERABLE_MOD_RE = re.compile(
+    r"(?:WIFIM|ESP32|ESP-?12|ESP-?01|MODULE|MINI-1|WROOM|WROVER)",
+    re.IGNORECASE,
+)
+_MAX_PRACTICAL_MANUAL_SMD = 10
+
+
+def is_unhand_solderable(comp: ComponentRecord) -> bool:
+    """Return True if an SMD component is impractical to hand-solder during prototyping."""
+    if comp.mount_type == "plugin":
+        return False
+    fp = comp.footprint or ""
+    blob = f"{fp} {comp.mpn} {comp.comment}"
+    if _FINE_PKG_RE.search(fp):
+        return True
+    if _UNHAND_SOLDERABLE_PKG_RE.search(fp):
+        return True
+    if _UNHAND_SOLDERABLE_MOD_RE.search(blob):
+        return True
+    if "EP" in re.split(r"[^A-Z0-9]+", fp.upper()):
+        return True
+    pitch = _extract_pitch_mm(fp)
+    if pitch is not None and pitch <= 0.50:
+        return True
+    if comp.pin_count >= 16:
+        return True
+    return False
+
+
+def assess_side_practicality(
+    assembly_side: str,
+    components: List[ComponentRecord],
+    breakdown: CostBreakdown,
+) -> Tuple[int, List[str], bool, str]:
+    """Evaluate whether a native JLC assembly-side option is practically buildable.
+
+    Returns:
+        (assembled_smd_count, other_side_unhand_solderable, practical, impractical_reason)
+    """
+    assembled_smd_count = breakdown.smd_top_count + breakdown.smd_bottom_count
+    if assembly_side == "both":
+        if assembled_smd_count == 0 and breakdown.plugin_types == 0:
+            return 0, [], False, "当前无可贴装器件"
+        return assembled_smd_count, [], True, ""
+
+    if assembled_smd_count == 0:
+        return 0, [], False, "该面无贴片器件"
+
+    by_des = {c.designator: c for c in components}
+    other_unhand = [
+        d
+        for d in breakdown.other_side_manual_designators
+        if d in by_des and is_unhand_solderable(by_des[d])
+    ]
+    if other_unhand:
+        preview = ", ".join(other_unhand[:5])
+        suffix = f" 等 {len(other_unhand)} 颗" if len(other_unhand) > 5 else ""
+        return (
+            assembled_smd_count,
+            other_unhand,
+            False,
+            f"另一面含不可手焊器件（{preview}{suffix}），不可改为人工手焊",
+        )
+    if breakdown.other_side_manual_count > assembled_smd_count:
+        return (
+            assembled_smd_count,
+            [],
+            False,
+            f"本面仅 {assembled_smd_count} 颗贴片，却需手焊另一面 {breakdown.other_side_manual_count} 颗，得不偿失",
+        )
+    if breakdown.other_side_manual_count > _MAX_PRACTICAL_MANUAL_SMD:
+        return (
+            assembled_smd_count,
+            [],
+            False,
+            f"另一面待手焊贴片多达 {breakdown.other_side_manual_count} 颗，建议双面全贴",
+        )
+    return assembled_smd_count, [], True, ""
 
 
 def _physical_smd_pad_count(comp: ComponentRecord) -> int:
@@ -91,17 +173,17 @@ def evaluate_process_and_cost(
     if is_double_sided and mode == "economic" and not rules.economic_allow_double_side:
         minority = smd_bot if len(smd_bot) <= len(smd_top) else smd_top
         rec = (
-            f"Only {len(minority)} SMD part(s) on minority side ({', '.join(c.designator for c in minority)}): "
-            "check top-side courtyard space to flip them and regain Economic SMT."
+            f"少数面仅 {len(minority)} 颗贴片（{', '.join(c.designator for c in minority)}）："
+            "可检查正面空位将其翻回正面，或直接选「只贴顶层 + 背面手焊」解锁经济型。"
             if len(minority) <= rules.max_flippable_bottom_parts
-            else "Double-sided SMD requires Standard SMT unless minority side is consolidated."
+            else "双面贴片仅支持标准型，除非合并到单面或单面贴装。"
         )
         blockers.append(
             ProcessIssue(
                 code="DOUBLE_SIDE_SMD",
                 severity="blocker",
                 designators=[c.designator for c in minority],
-                message=f"Double-sided SMD detected (Top: {len(smd_top)}, Bottom: {len(smd_bot)}); Economic SMT supports single-side only.",
+                message=f"检测到双面贴片（顶层 {len(smd_top)} 颗 / 底层 {len(smd_bot)} 颗），经济型仅支持单面贴片。",
                 recommendation=rec,
             )
         )
@@ -114,8 +196,8 @@ def evaluate_process_and_cost(
                 code="FINE_PACKAGE_0201",
                 severity="blocker",
                 designators=fine_pkgs,
-                message="0201/01005 fine passive footprint detected; Economic SMT requires >= 0402.",
-                recommendation="Upgrade passive package to 0402/0603 or switch to Standard SMT.",
+                message=f"检测到 0201/01005 超小封装（{', '.join(fine_pkgs)}），经济型要求封装 >= 0402。",
+                recommendation="将封装改为 0402/0603，或改用标准型 SMT。",
             )
         )
 
@@ -131,8 +213,8 @@ def evaluate_process_and_cost(
             code="FINE_PITCH",
             severity=sev,
             designators=fine_pitch_des,
-            message=f"Fine-pitch footprint (<= {min_pitch:g}mm) detected on {', '.join(fine_pitch_des)}.",
-            recommendation="Verify pitch compatibility with JLC SMT line or switch to Standard SMT.",
+            message=f"检测到细间距封装（<= {min_pitch:g}mm）：{', '.join(fine_pitch_des)}。",
+            recommendation="请核对嘉立创 SMT 产线间距要求，或改用标准型 SMT。",
         )
         (blockers if sev == "blocker" else warnings).append(issue)
 
@@ -143,8 +225,8 @@ def evaluate_process_and_cost(
                 code="BGA_DETECTED",
                 severity="warning",
                 designators=bga_des,
-                message=f"BGA/WLCSP/LGA package detected ({', '.join(bga_des)}); confirm ball pitch & X-Ray inspection requirement.",
-                recommendation="Standard SMT with SPI/AOI/X-Ray is recommended for BGA assembly.",
+                message=f"检测到 BGA/WLCSP/LGA 封装（{', '.join(bga_des)}），请确认球间距与 X-Ray 检测要求。",
+                recommendation="BGA 器件建议采用含 SPI/AOI/X-Ray 的标准型 SMT。",
             )
         )
 
@@ -156,8 +238,8 @@ def evaluate_process_and_cost(
                 code="MISSING_LCSC",
                 severity="warning",
                 designators=missing_lcsc,
-                message=f"{len(missing_lcsc)} component(s) lack LCSC ID ({', '.join(missing_lcsc)}).",
-                recommendation="Bind verified LCSC IDs or mark as hand-solder DNP.",
+                message=f"有 {len(missing_lcsc)} 颗器件缺失立创 C 编号（{', '.join(missing_lcsc)}）。",
+                recommendation="请绑定已核验的基础库/扩展库 C 编号，或设为手焊 DNP。",
             )
         )
 
@@ -172,8 +254,8 @@ def evaluate_process_and_cost(
                 code="OUT_OF_STOCK",
                 severity="warning",
                 designators=zero_stock,
-                message=f"{len(zero_stock)} component(s) have 0 SMT stock ({', '.join(zero_stock)}).",
-                recommendation="Replace with in-stock Basic/Extended alternatives or mark DNP.",
+                message=f"有 {len(zero_stock)} 颗器件 SMT 库存为 0（{', '.join(zero_stock)}）。",
+                recommendation="请替换为有现货的合规替代料，或设为手焊 DNP。",
             )
         )
 
@@ -183,8 +265,8 @@ def evaluate_process_and_cost(
                 code="PLUGIN_PRESENT",
                 severity="warning",
                 designators=[c.designator for c in plugins],
-                message=f"{len(plugins)} through-hole/plugin component(s) included in assembly BOM.",
-                recommendation="Mark bulky through-hole connectors/headers as Blue-tier hand-solder (DNP) to cut feeder & manual soldering fees.",
+                message=f"BOM 中包含 {len(plugins)} 颗直插/插件器件。",
+                recommendation="建议将排针/接线座等直插件按蓝灯方案移出手焊（DNP），节省换料费与插件焊点费。",
             )
         )
 
@@ -368,6 +450,9 @@ def evaluate_assembly_side_matrix(
         )
         best_mode, best_total = choose_optimal_mode(econ, std)
         best_cb = econ if best_mode == "economic" else std
+        assembled_smd, other_unhand, practical, impractical_reason = assess_side_practicality(
+            side, components, best_cb
+        )
         matrix[side] = {
             "assembly_side": side,
             "best_mode": best_mode,
@@ -375,8 +460,28 @@ def evaluate_assembly_side_matrix(
             "best_breakdown": best_cb,
             "economic": econ,
             "standard": std,
+            "assembled_smd_count": assembled_smd,
+            "other_side_unhand_solderable": other_unhand,
+            "practical": practical,
+            "impractical_reason": impractical_reason,
         }
     return matrix
+
+
+def choose_best_practical_side(matrix: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    """Select the cheapest practically buildable assembly-side choice from evaluate_assembly_side_matrix."""
+    side_pref = {"top_only": 0, "bottom_only": 1, "both": 2}
+    practical_entries = [entry for entry in matrix.values() if entry.get("practical", True)]
+    if not practical_entries:
+        practical_entries = [matrix["both"]]
+    return min(
+        practical_entries,
+        key=lambda e: (
+            float(e["best_total"]),
+            0 if e["best_breakdown"].other_side_manual_count == 0 else 1,
+            side_pref.get(str(e["assembly_side"]), 9),
+        ),
+    )
 
 
 def choose_optimal_mode(econ: CostBreakdown, std: CostBreakdown) -> Tuple[str, float]:
@@ -480,41 +585,74 @@ def simulate_quantities(
     exclude_plugins: bool = False,
     board_area_cm2: Optional[float] = None,
     is_jlceda_design: bool = True,
+    assembly_side: str = "auto",  # "auto" | "top_only" | "bottom_only" | "both"
 ) -> List[Dict[str, object]]:
-    """Simulate Economic vs Standard crossover across multiple board quantities."""
+    """Simulate optimal practical assembly side & Economic vs Standard crossover across quantities.
+
+    When `assembly_side == "auto"` (default), evaluates all 3 native JLC assembly-side options
+    (top_only / bottom_only / both) using the exact same practicality solver as `optimize`,
+    eliminating contradictions between `simulate` and `optimize`.
+    """
+    if assembly_side not in ("auto", "top_only", "bottom_only", "both"):
+        raise ValueError(f"Unsupported assembly_side: {assembly_side}")
+
     rows: List[Dict[str, object]] = []
     for q in qtys:
-        econ = evaluate_process_and_cost(
+        matrix = evaluate_assembly_side_matrix(
             components,
             qty=q,
-            mode="economic",
             rules=rules,
             exclude_plugins=exclude_plugins,
             board_area_cm2=board_area_cm2,
             is_jlceda_design=is_jlceda_design,
         )
-        std = evaluate_process_and_cost(
-            components,
-            qty=q,
-            mode="standard",
-            rules=rules,
-            exclude_plugins=exclude_plugins,
-            board_area_cm2=board_area_cm2,
-            is_jlceda_design=is_jlceda_design,
+        chosen = (
+            choose_best_practical_side(matrix)
+            if assembly_side == "auto"
+            else matrix[assembly_side]
         )
-        rec_mode, rec_total = choose_optimal_mode(econ, std)
+        econ: CostBreakdown = chosen["economic"]
+        std: CostBreakdown = chosen["standard"]
+        rec_side = str(chosen["assembly_side"])
+        rec_mode = str(chosen["best_mode"])
+        rec_total = float(chosen["best_total"])
+        both_entry = matrix["both"]
+        both_econ: CostBreakdown = both_entry["economic"]
+
+        sides_summary: Dict[str, Dict[str, Any]] = {}
+        for sk in ("top_only", "bottom_only", "both"):
+            se = matrix[sk]
+            scb: CostBreakdown = se["best_breakdown"]
+            sides_summary[sk] = {
+                "practical": bool(se["practical"]),
+                "impractical_reason": str(se["impractical_reason"]),
+                "assembled_smd_count": int(se["assembled_smd_count"]),
+                "other_side_manual_count": scb.other_side_manual_count,
+                "economic_eligible": se["economic"].eligible,
+                "economic_total_cny": se["economic"].total_cost,
+                "standard_total_cny": se["standard"].total_cost,
+                "best_mode": se["best_mode"],
+                "best_total_cny": se["best_total"],
+            }
+
         rows.append(
             {
                 "qty": q,
+                "recommended_assembly_side": rec_side,
+                "recommended_mode": rec_mode,
+                "recommended_total_cny": rec_total,
+                "other_side_manual_count": chosen["best_breakdown"].other_side_manual_count,
                 "economic_eligible": econ.eligible,
                 "economic_total_cny": econ.total_cost,
                 "standard_total_cny": std.total_cost,
-                "recommended_mode": rec_mode,
-                "recommended_total_cny": rec_total,
+                "both_sides_economic_eligible": both_econ.eligible,
+                "both_sides_recommended_mode": both_entry["best_mode"],
+                "both_sides_recommended_total_cny": both_entry["best_total"],
                 "smd_joint_unit_fee_cny": econ.smd_joint_unit_fee,
                 "large_area_joint_discount": econ.large_area_joint_discount_applied,
                 "extended_types": econ.extended_types + econ.unknown_types,
                 "basic_types": econ.basic_types,
+                "sides": sides_summary,
             }
         )
     return rows

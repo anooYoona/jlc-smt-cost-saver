@@ -127,19 +127,19 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
                 if "FEEDBACK_DIVIDER" not in tags:
                     tags.append("FEEDBACK_DIVIDER")
                 lock_tol = True
-                reasons.append(f"Connected to feedback/reference net '{net}' (precision locked)")
+                reasons.append(f"连接反馈/基准网络 '{net}'（锁定 ±1% 精度）")
 
             if _PROTOCOL_SET_NET_RE.search(net):
                 if "PD_OR_PROTOCOL_SET" not in tags:
                     tags.append("PD_OR_PROTOCOL_SET")
                 lock_tol = True
-                reasons.append(f"Connected to protocol/current-set net '{net}' (precision locked)")
+                reasons.append(f"连接协议/电流设定网络 '{net}'（锁定精密阻值）")
 
             if _CURRENT_SENSE_NET_RE.search(net):
                 if "CURRENT_SENSE" not in tags:
                     tags.append("CURRENT_SENSE")
                 lock_tol = True
-                reasons.append(f"Connected to current-sense net '{net}' (precision & power locked)")
+                reasons.append(f"连接电流采样网络 '{net}'（锁定精度与功率）")
 
             if _XTAL_TIMING_NET_RE.search(net):
                 if "TIMING_OR_XTAL" not in tags:
@@ -150,22 +150,22 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
                     # bulk RC timing caps (e.g. 22uF on a 555 timer) are physically X5R/X7R.
                     if comp.dielectric == "C0G/NP0" or cap_f is None or cap_f <= 100e-9:
                         lock_diel = True
-                        reasons.append(f"Timing/crystal capacitor on '{net}' (C0G/NP0 dielectric locked)")
+                        reasons.append(f"晶振/定时电容连接 '{net}'（锁定 C0G/NP0 介质）")
                     else:
-                        reasons.append(f"Bulk RC timing capacitor on '{net}' (confirm DC-bias/voltage upgrade)")
+                        reasons.append(f"大容量 RC 定时电容连接 '{net}'（请核对直流偏压与耐压）")
                 elif prefix == "R":
                     lock_tol = True
-                    reasons.append(f"Timing resistor on '{net}' (tolerance locked)")
+                    reasons.append(f"定时电阻连接 '{net}'（锁定阻值精度）")
 
             if _ESD_DATA_NET_RE.search(net):
                 if "ESD_OR_USB_DATA" not in tags:
                     tags.append("ESD_OR_USB_DATA")
-                reasons.append(f"Connected to USB/differential/CC net '{net}'")
+                reasons.append(f"连接 USB/差分/CC 协议网络 '{net}'")
 
             if _THERMISTOR_NET_RE.search(net):
                 if "THERMISTOR_SENSOR" not in tags:
                     tags.append("THERMISTOR_SENSOR")
-                reasons.append(f"Connected to thermal-sensing net '{net}' (never replace with fixed resistor)")
+                reasons.append(f"连接测温网络 '{net}'（热敏电阻严禁替换为普通固定电阻）")
 
         # If a component touches an unknown power rail (e.g. VIN / VIN2), NEVER invent a low voltage bound!
         touches_unknown_power = any(_UNKNOWN_POWER_NET_RE.search(n) for n in comp.nets)
@@ -184,7 +184,7 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
             if "CURRENT_SENSE" not in tags:
                 tags.append("CURRENT_SENSE")
             lock_tol = True
-            reasons.append("Milliohm shunt resistor detected (precision & power rating locked)")
+            reasons.append("检测到毫欧级电流采样电阻（锁定精度与功率）")
 
         if max_rail_v is not None and max_rail_v >= 9.0:
             tags.append("HIGH_VOLTAGE_RAIL")
@@ -195,18 +195,18 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
             else:
                 min_req_v = derated_floor
             reasons.append(
-                f"High-voltage rail (~{max_rail_v:g}V) requires voltage rating >= {min_req_v:g}V"
+                f"高压电源轨（~{max_rail_v:g}V）要求耐压 >= {min_req_v:g}V"
             )
         elif comp.voltage_rating_v is not None and prefix == "C":
             min_req_v = comp.voltage_rating_v
 
         if not comp.lcsc_id:
             tags.append("MISSING_LCSC")
-            reasons.append("Missing LCSC part number (manual verification required)")
+            reasons.append("缺失立创 C 编号（需人工确认或网表核验绑定）")
 
         if comp.part_class == "unknown":
             tags.append("MISSING_PART_CLASS")
-            reasons.append("JLCPCB/JLC Part Class unavailable in local metadata")
+            reasons.append("本地元数据缺失基础库/扩展库分类信息")
 
         sensitivities[comp.designator] = NetSensitivity(
             designator=comp.designator,
@@ -265,12 +265,12 @@ def validate_replacement_candidate(
     # 0. Thermal sensor / special component redline
     if "THERMISTOR_SENSOR" in sensitivity.risk_tags:
         violations.append(
-            "Thermistor / thermal-sensing component cannot be replaced with a generic fixed resistor"
+            "热敏电阻保护拦截：感温器件严禁替换为普通固定阻值电阻"
         )
 
     # 1. Stock redline
     if candidate.stock_count is not None and candidate.stock_count <= 0:
-        violations.append(f"Candidate {candidate.lcsc_id} has zero SMT stock ({candidate.stock_count})")
+        violations.append(f"候选料 {candidate.lcsc_id} SMT 库存为 0（{candidate.stock_count}）")
 
     # 2. Footprint mismatch check for auto-green replacement
     same_footprint = (
@@ -280,31 +280,32 @@ def validate_replacement_candidate(
     )
     if not same_footprint and comp.is_passive_smd:
         violations.append(
-            f"Footprint mismatch: original '{comp.footprint}' vs candidate '{candidate.footprint}'"
+            f"封装不一致拦截：原封装 '{comp.footprint}' 与候选 '{candidate.footprint}' 不匹配"
         )
 
-    # 3. Voltage rating redline:
+    # 3. Voltage rating redline (skip LEDs whose catalog voltage_rating_v is forward voltage Vf, not breakdown rating):
     #    - Hard floor (RED): candidate < max(rail * 1.5, 6.3V) on known rail
     #    - Zero-downgrade (GREEN): candidate >= original rating AND >= rail * 1.5
     #    - Context-verified safe derating (YELLOW): original was over-spec'd (e.g. 100V on 20V/3.3V rail),
     #      candidate < original BUT candidate >= max(rail * 2.0, 25V) (e.g. 50V cap on 20V or 3.3V rail)
     safe_derated_voltage = False
+    is_led = _designator_prefix(comp.designator) == "LED"
     rail_v = sensitivity.inferred_rail_voltage_v
     hard_floor_v = round(rail_v * 1.5, 2) if (rail_v is not None and rail_v > 0) else None
     orig_v = comp.voltage_rating_v
     required_v = sensitivity.min_required_voltage_v
 
-    if required_v is not None or hard_floor_v is not None:
+    if not is_led and (required_v is not None or hard_floor_v is not None):
         if candidate.voltage_rating_v is None:
             floor_show = required_v or hard_floor_v
             violations.append(
-                f"Candidate {candidate.lcsc_id} missing voltage rating (required >= {floor_show:g}V)"
+                f"候选料 {candidate.lcsc_id} 缺少耐压参数（要求 >= {floor_show:g}V）"
             )
         else:
             cand_v = candidate.voltage_rating_v
             if hard_floor_v is not None and cand_v < hard_floor_v:
                 violations.append(
-                    f"Voltage derating violation: candidate {cand_v:g}V < rail safety floor {hard_floor_v:g}V (rail ~{rail_v:g}V)"
+                    f"耐压降额红线拦截：候选 {cand_v:g}V 低于安全底线 {hard_floor_v:g}V（轨压约 {rail_v:g}V）"
                 )
             elif orig_v is not None and cand_v < orig_v:
                 # Allow context-verified safe derating ONLY when rail voltage is known
@@ -317,11 +318,11 @@ def validate_replacement_candidate(
                 ):
                     safe_derated_voltage = True
                     notes.append(
-                        f"Safe context derating: {orig_v:g}V -> {cand_v:g}V on ~{rail_v:g}V rail (>= 2.0x margin)"
+                        f"语境安全降额：{orig_v:g}V -> {cand_v:g}V（所在 ~{rail_v:g}V 轨保持 >= 2.0 倍余量）"
                     )
                 else:
                     violations.append(
-                        f"Voltage downgrade blocked: candidate {cand_v:g}V < original {orig_v:g}V"
+                        f"耐压降级拦截：候选 {cand_v:g}V 低于原规格 {orig_v:g}V（未知高压轨禁止猜测降额）"
                     )
 
     # 4. Tolerance redline (never downgrade precision)
@@ -329,12 +330,12 @@ def validate_replacement_candidate(
     if orig_tol is not None and candidate.tolerance_pct is not None:
         if candidate.tolerance_pct > orig_tol:
             violations.append(
-                f"Tolerance downgrade blocked: candidate {candidate.tolerance_pct:g}% worse than original {orig_tol:g}%"
+                f"精度降级拦截：候选 ±{candidate.tolerance_pct:g}% 劣于原规格 ±{orig_tol:g}%"
             )
     elif sensitivity.lock_tolerance:
         if candidate.tolerance_pct is None or candidate.tolerance_pct > 1.0:
             violations.append(
-                f"Precision-locked net requires <= 1% tolerance (candidate: {candidate.tolerance_pct})"
+                f"精密网络精度锁拦截：要求 <= ±1%（候选：{candidate.tolerance_pct}）"
             )
 
     # 5. Dielectric stability redline (C0G/NP0 cannot downgrade to X7R/Y5V, etc.)
@@ -343,11 +344,11 @@ def validate_replacement_candidate(
     if orig_diel and cand_diel:
         if _DIELECTRIC_RANK.get(cand_diel, 0) < _DIELECTRIC_RANK.get(orig_diel, 0):
             violations.append(
-                f"Dielectric downgrade blocked: {orig_diel} -> {cand_diel}"
+                f"介质降级拦截：{orig_diel} -> {cand_diel}"
             )
     elif sensitivity.lock_dielectric and cand_diel != "C0G/NP0":
         violations.append(
-            f"Timing/crystal dielectric lock requires C0G/NP0 (candidate: '{cand_diel or 'unknown'}')"
+            f"晶振/定时介质锁拦截：要求 C0G/NP0（候选：'{cand_diel or '未知'}'）"
         )
 
     # 6. Pinout mapping redline for active/polarized components
@@ -356,24 +357,24 @@ def validate_replacement_candidate(
         is_diode_or_led = prefix in ("D", "LED", "TVS", "ZD")
         if not comp.pin_names or not candidate.pin_names:
             violations.append(
-                "Active/polarized component requires explicit pin-to-function verification before replacement"
+                "半导体/极性器件缺少完整引脚定义，禁止未核验替换"
             )
         else:
             mismatches = []
             for p_num, orig_name in comp.pin_names.items():
                 cand_name = candidate.pin_names.get(p_num)
                 if cand_name is None:
-                    mismatches.append(f"pin {p_num} missing in candidate")
+                    mismatches.append(f"Pin {p_num} 在候选料中缺失")
                 elif _canonical_pin_role(orig_name, is_diode_or_led) != _canonical_pin_role(
                     cand_name, is_diode_or_led
                 ):
                     mismatches.append(
-                        f"pin {p_num}: {orig_name} != {cand_name}"
+                        f"Pin {p_num}: 原 {orig_name} != 候选 {cand_name}"
                     )
             if mismatches:
-                violations.append("Pinout mismatch blocked: " + "; ".join(mismatches))
+                violations.append("引脚/极性冲突拦截：" + "；".join(mismatches))
             else:
-                notes.append("Pinout mapping 100% verified")
+                notes.append("引脚与极性定义 100% 一致")
 
     if violations:
         return SafetyCheckResult(allowed=False, tier="red", violations=violations, notes=notes)
@@ -387,8 +388,11 @@ def validate_replacement_candidate(
         and not safe_derated_voltage
         and candidate.part_class in ("basic", "preferred")
     ):
-        notes.append("Safe same-footprint passive basic-library replacement")
+        if sensitivity.lock_tolerance and candidate.tolerance_pct is not None:
+            notes.append(f"同封装基础库零降级替换（已通过 ±{candidate.tolerance_pct:g}% 精密网络校验）")
+        else:
+            notes.append("同封装无源基础库零降级替换")
         return SafetyCheckResult(allowed=True, tier="green", violations=[], notes=notes)
 
-    notes.append("Context-verified candidate (requires user confirmation before writeback)")
+    notes.append("已通过电路语境与引脚校验（写回前建议人工确认）")
     return SafetyCheckResult(allowed=True, tier="yellow", violations=[], notes=notes)

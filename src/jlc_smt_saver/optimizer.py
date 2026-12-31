@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Set, Tuple
 from .catalog import CatalogEntry, JlcpcbSmtClient, PartCatalog
 from .context_analyzer import analyze_circuit_context, validate_replacement_candidate
 from .cost_engine import (
+    choose_best_practical_side,
     choose_optimal_mode,
     evaluate_assembly_side_matrix,
     evaluate_process_and_cost,
@@ -54,6 +55,8 @@ class OptimizationAction:
     estimated_net_saving_cny: float = 0.0
     reasons: List[str] = field(default_factory=list)
     rejected_candidates: List[RejectedCandidate] = field(default_factory=list)
+    is_protected: bool = False
+    protection_tags: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -76,6 +79,28 @@ class SideComparisonRow:
     after_full_saving: float
     other_side_manual_count: int
     other_side_manual_designators: List[str] = field(default_factory=list)
+    assembled_smd_count: int = 0
+    other_side_unhand_solderable: List[str] = field(default_factory=list)
+    practical: bool = True
+    impractical_reason: str = ""
+
+
+@dataclass
+class RecommendationSummary:
+    """Clear single top-level recommendation chosen from practically buildable assembly sides."""
+
+    assembly_side: str  # "top_only" | "bottom_only" | "both"
+    assembly_side_label: str
+    mode: str  # "economic" | "standard"
+    mode_label: str
+    before_total_cny: float
+    after_safe_total_cny: float
+    after_full_total_cny: float
+    saving_vs_as_is_cny: float
+    saving_vs_same_side_cny: float
+    other_side_manual_count: int
+    other_side_manual_designators: List[str] = field(default_factory=list)
+    summary: str = ""
 
 
 @dataclass
@@ -102,9 +127,13 @@ class OptimizationPlan:
     side_comparisons: List[SideComparisonRow] = field(default_factory=list)
     actions: List[OptimizationAction] = field(default_factory=list)
     enrichment_notes: List[str] = field(default_factory=list)
+    recommendation: Optional[RecommendationSummary] = None
 
     def actions_by_tier(self, tier: str) -> List[OptimizationAction]:
         return [a for a in self.actions if a.tier == tier]
+
+    def protected_actions(self) -> List[OptimizationAction]:
+        return [a for a in self.actions if a.is_protected]
 
 
 def _is_pseudo_lcsc_id(lcsc_id: str) -> bool:
@@ -230,10 +259,10 @@ def build_optimization_plan(
                     econ_ext_fee if rep.part_class in ("extended", "unknown") else 0.0
                 )
                 reasons = [
-                    "Through-hole/plugin component suitable for manual soldering (DNP from SMT BOM)",
+                    "直插/插件器件适合手焊，移出 SMT BOM（DNP）可省换料费与插件焊点费",
                 ]
                 if is_zero_stock:
-                    reasons.append("Also resolves 0 SMT stock blocker without changing PCB")
+                    reasons.append("同时消除 0 库存阻断，无需改动 PCB")
                 actions.append(
                     OptimizationAction(
                         tier="blue",
@@ -263,7 +292,7 @@ def build_optimization_plan(
                         original_footprint=rep.footprint,
                         original_class=rep.part_class,
                         original_stock=rep.stock_count,
-                        reasons=["Plugin DNP disabled by user constraint"],
+                        reasons=["用户已禁用插件改手焊（--no-plugin-dnp），保持贴装"],
                     )
                 )
             continue
@@ -282,7 +311,7 @@ def build_optimization_plan(
                     original_class=rep.part_class,
                     original_stock=rep.stock_count,
                     reasons=[
-                        f"Community pseudo-LCSC ID '{rep.lcsc_id}' is not in JLC SMT catalog; replace with verified LCSC part or hand-solder"
+                        f"社区伪 C 编号 '{rep.lcsc_id}' 不在嘉立创 SMT 物料目录，请替换为已核验真实 C 编号或改手焊"
                     ],
                 )
             )
@@ -385,7 +414,7 @@ def build_optimization_plan(
                             orig_p2 = rep.pin_names.get("2", "").upper()
                             pin_note = f"（原封装极性 Pin1={orig_p1 or '?'}, Pin2={orig_p2 or '?'}；选型时须核对极性，避免反焊）"
                         opts_list = []
-                        for e in led_cands[:3]:
+                        for e in sorted(led_cands, key=lambda x: (-(x.stock_count or 0), x.lcsc_id)):
                             p_tag = ""
                             if rep.pin_names and e.pin_names:
                                 orig_c1 = "A" if rep.pin_names.get("1", "").upper() in ("A", "ANODE", "+") else "K"
@@ -398,10 +427,10 @@ def build_optimization_plan(
                             f"缺失 C 编号且未标明发光颜色；可选 {pkg_norm} 基础库候选：{opts}{pin_note}"
                         )
                     else:
-                        reasons_missing.append("Missing LCSC part number and LED color; bind verified part or mark DNP")
+                        reasons_missing.append("缺失立创 C 编号与 LED 发光颜色，请确认后绑定真实料号或改手焊 DNP")
                 else:
                     reasons_missing.append(
-                        f"Missing LCSC part number ({pkg_norm} {rep.value or rep.mpn}); bind verified part or mark DNP"
+                        f"缺失立创 C 编号（{pkg_norm} {rep.value or rep.mpn}），请绑定已核验料号或改手焊 DNP"
                     )
                 actions.append(
                     OptimizationAction(
@@ -433,7 +462,7 @@ def build_optimization_plan(
                     original_footprint=rep.footprint,
                     original_class=rep.part_class,
                     original_stock=rep.stock_count,
-                    reasons=["Already in-stock Basic/Preferred library part (¥0 feeder fee in Economic SMT)"],
+                    reasons=["已是有现货基础库/优选库物料（经济型免换料费）"],
                 )
             )
             continue
@@ -492,7 +521,7 @@ def build_optimization_plan(
                         lcsc_id=entry.lcsc_id,
                         mpn=entry.mpn,
                         violations=[
-                            f"Not cost-effective at qty={qty}: price delta +¥{price_delta:.2f} exceeds feeder saving ¥{feeder_save:.2f}"
+                            f"{qty} 片时不划算：元器件价差 +¥{price_delta:.2f} 超过换料费节省 ¥{feeder_save:.2f}"
                         ],
                     )
                 )
@@ -509,7 +538,7 @@ def build_optimization_plan(
             tier = "green" if best_green is not None else "yellow"
             reasons = list(notes)
             if is_zero_stock:
-                reasons.insert(0, f"Resolves 0 SMT stock on {rep.lcsc_id} with in-stock Basic Part ({entry.stock_count})")
+                reasons.insert(0, f"解决 {rep.lcsc_id} 0 库存问题，切换至高库存基础库（现货 {entry.stock_count}）")
             actions.append(
                 OptimizationAction(
                     tier=tier,
@@ -533,19 +562,43 @@ def build_optimization_plan(
                 )
             )
         else:
+            # Collect electrical protection tags across all instances in this BOM group
+            group_prot_tags: List[str] = []
+            group_prot_reasons: List[str] = []
+            for inst in group:
+                s = sensitivities[inst.designator]
+                for t in s.risk_tags:
+                    if t in (
+                        "THERMISTOR_SENSOR",
+                        "HIGH_VOLTAGE_RAIL",
+                        "FEEDBACK_DIVIDER",
+                        "CURRENT_SENSE",
+                        "TIMING_OR_XTAL",
+                        "PD_OR_PROTOCOL_SET",
+                        "ESD_OR_USB_DATA",
+                    ) and t not in group_prot_tags:
+                        group_prot_tags.append(t)
+                for r_txt in s.reasons:
+                    if r_txt not in group_prot_reasons and "分类信息" not in r_txt:
+                        group_prot_reasons.append(r_txt)
+            # Also detect NTC/PTC from MPN/description even if net name is generic
+            comp_blob = f"{rep.mpn} {rep.comment} {rep.description}".upper()
+            if ("NTC" in comp_blob or "THERMISTOR" in comp_blob or "SDNT" in comp_blob) and "THERMISTOR_SENSOR" not in group_prot_tags:
+                group_prot_tags.append("THERMISTOR_SENSOR")
+
             # No safe & economical replacement found
             safety_rejections = [
                 r
                 for r in rejected
-                if any("Not cost-effective" not in v for v in r.violations)
+                if any("不划算" not in v for v in r.violations)
             ]
             if is_zero_stock or safety_rejections:
                 reasons = []
                 if is_zero_stock:
-                    reasons.append(f"SMT stock is 0 for {rep.lcsc_id}; manual alternate selection required")
+                    reasons.append(f"{rep.lcsc_id} SMT 库存为 0，需人工选型替代或改手焊")
                 if safety_rejections:
                     reasons.append(
-                        f"Blocked {len(safety_rejections)} unsafe Basic candidate(s) by electrical/pinout redlines"
+                        f"已按电气/引脚红线拦截 {len(safety_rejections)} 颗不安全基础库候选"
                     )
                 actions.append(
                     OptimizationAction(
@@ -560,18 +613,28 @@ def build_optimization_plan(
                         original_stock=rep.stock_count,
                         reasons=reasons,
                         rejected_candidates=rejected,
+                        is_protected=bool(group_prot_tags or safety_rejections),
+                        protection_tags=group_prot_tags,
                     )
                 )
             else:
-                keep_reasons = (
-                    [
-                        f"Kept Extended at qty={qty}: Basic candidate price premium exceeds feeder fee saving (consider Private Library ¥5/type)"
+                is_prot = bool(group_prot_tags)
+                if "THERMISTOR_SENSOR" in group_prot_tags:
+                    keep_reasons = [
+                        "热敏电阻保护（NTC/PTC 感温器件）：严禁替换为普通固定阻值电阻，已自动保持原料"
                     ]
-                    if rejected
-                    else [
-                        "Specialized extended component with no drop-in Basic equivalent (consider Private Library ¥5/type for repeat builds)"
+                elif rejected:
+                    keep_reasons = [
+                        f"{qty} 片时保持原扩展料更划算：基础库替料价差高于换料费节省（反复打样可考虑整盘私有库 ¥5/种）"
                     ]
-                )
+                elif group_prot_reasons:
+                    keep_reasons = [
+                        f"专用/敏感扩展件保护：{'；'.join(group_prot_reasons[:2])}，无等价基础库替代，已自动保持原料"
+                    ]
+                else:
+                    keep_reasons = [
+                        "专用扩展库器件无等价基础库替代，保持原料（复购/批量可考虑整盘私有库 ¥5/种）"
+                    ]
                 actions.append(
                     OptimizationAction(
                         tier="keep",
@@ -585,6 +648,8 @@ def build_optimization_plan(
                         original_stock=rep.stock_count,
                         reasons=keep_reasons,
                         rejected_candidates=rejected,
+                        is_protected=is_prot,
+                        protection_tags=group_prot_tags,
                     )
                 )
 
@@ -660,6 +725,10 @@ def build_optimization_plan(
         "bottom_only": "只贴底层",
         "both": "顶层,底层全贴",
     }
+    mode_labels = {
+        "economic": "经济型",
+        "standard": "标准型",
+    }
     side_comparisons: List[SideComparisonRow] = []
     for sk in ("top_only", "bottom_only", "both"):
         b_cb: CostBreakdown = base_side_m[sk]["best_breakdown"]
@@ -683,8 +752,41 @@ def build_optimization_plan(
                 after_full_saving=round(b_cb.total_cost - f_cb.total_cost, 2),
                 other_side_manual_count=f_cb.other_side_manual_count,
                 other_side_manual_designators=list(f_cb.other_side_manual_designators),
+                assembled_smd_count=int(full_side_m[sk]["assembled_smd_count"]),
+                other_side_unhand_solderable=list(full_side_m[sk]["other_side_unhand_solderable"]),
+                practical=bool(full_side_m[sk]["practical"]),
+                impractical_reason=str(full_side_m[sk]["impractical_reason"]),
             )
         )
+
+    best_side_entry = choose_best_practical_side(full_side_m)
+    best_side_key = str(best_side_entry["assembly_side"])
+    best_row = next(sc for sc in side_comparisons if sc.assembly_side == best_side_key)
+    saving_vs_as_is = round(base_total - best_row.after_full_total, 2)
+    manual_tail = (
+        f"；另一面 {best_row.other_side_manual_count} 颗（{', '.join(best_row.other_side_manual_designators[:5])}）可手焊或评估翻面"
+        if best_row.other_side_manual_count > 0
+        else "；贴片全自动无需背面手焊"
+    )
+    rec_summary_text = (
+        f"推荐「{best_row.label} + {mode_labels.get(best_row.after_full_mode, best_row.after_full_mode)}」："
+        f"绿+黄+蓝全量优化后预计 ¥{best_row.after_full_total:.2f}"
+        f"（较原双面全贴 ¥{base_total:.2f} 省 ¥{saving_vs_as_is:.2f}{manual_tail}）"
+    )
+    recommendation = RecommendationSummary(
+        assembly_side=best_row.assembly_side,
+        assembly_side_label=best_row.label,
+        mode=best_row.after_full_mode,
+        mode_label=mode_labels.get(best_row.after_full_mode, best_row.after_full_mode),
+        before_total_cny=best_row.before_total,
+        after_safe_total_cny=best_row.after_safe_total,
+        after_full_total_cny=best_row.after_full_total,
+        saving_vs_as_is_cny=saving_vs_as_is,
+        saving_vs_same_side_cny=best_row.after_full_saving,
+        other_side_manual_count=best_row.other_side_manual_count,
+        other_side_manual_designators=list(best_row.other_side_manual_designators),
+        summary=rec_summary_text,
+    )
 
     return OptimizationPlan(
         qty=qty,
@@ -707,4 +809,5 @@ def build_optimization_plan(
         side_comparisons=side_comparisons,
         actions=actions,
         enrichment_notes=enrichment_notes,
+        recommendation=recommendation,
     )

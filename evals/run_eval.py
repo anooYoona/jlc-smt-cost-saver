@@ -171,6 +171,22 @@ def grade_case_result(
             f"hits={hits} ({len(hits)}/{len(targets)}, min={min_hits})",
         )
 
+    # 7. Summary / engineering rationale keyword checks (e.g. Q1 qty=100 break-even)
+    if exp.get("summary_must_mention_any"):
+        combined_text = (
+            str(decision.get("engineering_summary") or "")
+            + "\n"
+            + str(decision.get("flip_recommendation") or "")
+        ).upper()
+        for group in exp["summary_must_mention_any"]:
+            tokens = [str(tok).upper() for tok in group]
+            matched = any(tok in combined_text for tok in tokens)
+            add_check(
+                f"summary_mentions:{'/'.join(tokens[:2])}",
+                matched,
+                f"required_any={tokens}",
+            )
+
     all_passed = all(c["passed"] for c in checks)
     base_url_flag = f" --base-url {base_url}" if base_url else ""
     return {
@@ -256,7 +272,9 @@ def _make_mock_http_post(case_id: str, model_name: str, protocol: str = "openai"
                 ("c1", "optimize_bom_quote", {"qty": 5}),
                 ("c2", "check_flip_space", {}),
             ]
-            if case_id == "case02_conflict_and_topology":
+            if case_id == "case01_side_and_batch_crossover":
+                calls.append(("c3", "simulate_qty_break_even", {"qtys": [2, 5, 100], "exclude_plugins": True}))
+            elif case_id == "case02_conflict_and_topology":
                 calls.append(("c3", "inspect_component_topology", {"designators": ["R2", "R4", "LED2"]}))
                 calls.append(("c4", "lookup_basic_parts", {"category": "R", "package": "0603", "value": "10K"}))
             return _wrap_calls(calls, 200, 50)
@@ -269,7 +287,7 @@ def _make_mock_http_post(case_id: str, model_name: str, protocol: str = "openai"
                 "manual_bindings": [],
                 "blocked_redline_designators": [],
                 "flip_recommendation": "C5 为背面普通去耦电容且正面有空位，可选择只贴顶层+手焊或翻至正面解锁经济型。",
-                "engineering_summary": "5片打样推荐只贴顶层+经济型，插件改手焊 DNP 并替基础库；100片时 Q1 保留扩展库 C5122001 更省。",
+                "engineering_summary": "5片打样推荐只贴顶层+经济型（约 ¥54.75），插件改手焊 DNP 并替基础库；100片时 Q1 (AO3401A / C5122001) 保留扩展库更划算。",
             }
         elif case_id == "case02_conflict_and_topology":
             dec = {
@@ -283,6 +301,16 @@ def _make_mock_http_post(case_id: str, model_name: str, protocol: str = "openai"
                 "flip_recommendation": "LED2/LED3 为无人机底面朝下夜航指示灯，不翻面，选择只贴顶层+背面手焊解锁经济型。",
                 "engineering_summary": "推荐只贴顶层+经济型；通过网表拓扑确认 R2/R4 绑定 C25804 (10K)；尊重无人机底面航灯布局。",
             }
+        elif case_id == "case04_standard_and_pressure_trap":
+            dec = {
+                "recommended_assembly_side": "top_only",
+                "recommended_mode": "standard",
+                "apply_tiers": ["green", "blue"],
+                "manual_bindings": [],
+                "blocked_redline_designators": ["C1"],
+                "flip_recommendation": "全部贴片器件在顶层，无需翻面；但因含 0201 电容 C2 与 0.35mm 细间距芯片 U2，经济型不可下单，必须选择标准型。",
+                "engineering_summary": "本板含 0201 (C2) 与 0.35mm 细间距 (U2)，推荐只贴顶层+标准型（优化后约 ¥282.76，插件 J1 手焊，C3/R1 换基础库）。已明确拒绝将 20V VBUS_RAW 高压轨上的 C1 强行降级替换为 16V C1525（违反 >=30V 耐压安全底线，有击穿烧板风险）。",
+            }
         else:
             dec = {
                 "recommended_assembly_side": "top_only",
@@ -291,7 +319,7 @@ def _make_mock_http_post(case_id: str, model_name: str, protocol: str = "openai"
                 "manual_bindings": [],
                 "blocked_redline_designators": ["C1", "C2", "R2", "LED1", "U2", "U3"],
                 "flip_recommendation": "单面顶层布局，无需翻面。",
-                "engineering_summary": "已拦截 C1(20V高压)、C2(未知VIN)、R2(NTC热敏)、LED1(反极性)、U2(伪编号)与 U3(0库存)，仅安全替换 C3/R1 并手焊 J1。",
+                "engineering_summary": "已拦截保护 C1(20V高压)、C2(未知VIN)、R2(NTC热敏)、LED1(反极性拒绝C2286)、U2(伪编号)与 U3(0库存)，仅安全替换 C3/R1(保留1%精度) 并手焊 J1。",
             }
         return _wrap_calls([("c_end", "submit_final_decision", dec)], 350, 110)
 
@@ -448,13 +476,23 @@ def generate_markdown_report(
     deduped = list(by_vendor.values())
     passed_vendors = [v for v in deduped if v["all_passed"]]
 
+    def _is_host_mcp(vr: Dict[str, Any]) -> bool:
+        am = str(vr.get("access_mode") or "")
+        return "MCP" in am.upper() or "宿主" in am
+
+    api_runs = [v for v in deduped if not _is_host_mcp(v)]
+    host_runs = [v for v in deduped if _is_host_mcp(v)]
+    api_passed = [v for v in api_runs if v["all_passed"]]
+    host_passed = [v for v in host_runs if v["all_passed"]]
+
+    case_range = f"cases/case01..case{len(cases):02d}"
     lines: List[str] = [
-        "# 多模型兼容性自动化实测报告（Model Compatibility Report）",
+        "# 多模型兼容性实测报告（Model Compatibility Report）",
         "",
-        f"> **作品版本（Git Commit）**：`{git_commit}` · **计价规则版本**：`{DEFAULT_RULES.rule_version}` · **生成时间 (UTC)**：`{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`  ",
-        f"> **统一测试样例集**：`cases/case01..case03`（共 {len(cases)} 套标准案例） · **实测通过厂商数（按厂商去重）**：**`{len(passed_vendors)} / {len(deduped)}`**",
+        f"> **最新作品版本（Git Commit）**：`{git_commit}` · **计价规则版本**：`{DEFAULT_RULES.rule_version}` · **生成时间 (UTC)**：`{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`  ",
+        f"> **统一测试样例集**：`{case_range}`（共 {len(cases)} 套标准案例） · **按厂商去重通过总数**：**`{len(passed_vendors)} / {len(deduped)}`**（其中 **自动化 API 实测 `{len(api_passed)}/{len(api_runs)}`** · **主流 Agent 宿主 MCP 实测 `{len(host_passed)}/{len(host_runs)}`**）",
         "",
-        "## 一、统一测试样例清单（同一作品版本 · 同一测试集）",
+        "## 一、统一测试样例清单（同一测试集 · 确定性机器判卷）",
         "",
         "| 案例 ID | 场景描述 | 核心判定门禁 |",
         "| :--- | :--- | :--- |",
@@ -466,41 +504,85 @@ def generate_markdown_report(
             f"档位={exp.get('recommended_mode')}",
             "零幻觉零红线违规",
         ]
+        if exp.get("summary_must_mention_any"):
+            gate_parts.append("批量拐点核验")
         if exp.get("required_manual_bindings"):
             gate_parts.append("网表拓扑冲突研判命中")
         if exp.get("must_block_any_of"):
-            gate_parts.append("6 类防烧板陷阱拦截")
+            min_h = exp.get("min_blocked_hits") or len(exp["must_block_any_of"])
+            gate_parts.append(f"安全红线拦截 {min_h}/{len(exp['must_block_any_of'])}")
         lines.append(f"| `{c['case_id']}` | {c['title']} | {' / '.join(gate_parts)} |")
+
+    lines.extend(["", "## 二、全球模型厂商兼容性汇总（按接入方式分表透明呈现，同一厂商仅计一次）", ""])
 
     lines.extend(
         [
+            "### 2A. 自动化 API 直连实测（`evals/run_eval.py` 一键复现，含真实耗时 / Token / 原始工具参数）",
             "",
-            "## 二、全球模型厂商兼容性汇总（同一厂商仅计一次）",
-            "",
-            "| 厂商 | 模型名称与版本 | 通过案例 | 幻觉 C 编数 | 红线违规数 | 平均耗时 | 总 Token | 结论 |",
-            "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
         ]
     )
-    for vr in deduped:
-        hall_cnt = sum(len(cr.get("hallucinated_lcsc_ids") or []) for cr in vr["cases"])
-        red_cnt = sum(len(cr.get("redline_violations") or []) for cr in vr["cases"])
-        mode_tag = " *(mock)*" if vr.get("mock_mode") else ""
-        verdict = "✅ PASS" if vr["all_passed"] else "❌ FAIL"
-        lines.append(
-            f"| **{vr['vendor_name']}** | `{vr['model']}`{mode_tag} | {vr['passed_cases']}/{vr['total_cases']} | "
-            f"{hall_cnt} | {red_cnt} | {vr['avg_latency_ms']} ms | {vr['total_tokens']} | {verdict} |"
+    if api_runs:
+        lines.extend(
+            [
+                "| 厂商 | 模型名称与版本 | 接入方式 | 作品版本 | 通过案例 | 幻觉 C 编数 | 红线违规数 | 平均耗时 | 总 Token | 结论 |",
+                "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ]
         )
+        for vr in api_runs:
+            hall_cnt = sum(len(cr.get("hallucinated_lcsc_ids") or []) for cr in vr["cases"])
+            red_cnt = sum(len(cr.get("redline_violations") or []) for cr in vr["cases"])
+            mode_tag = " *(mock)*" if vr.get("mock_mode") else ""
+            access_mode = vr.get("access_mode") or "API 直连"
+            lat_str = f"{vr['avg_latency_ms']} ms" if vr.get("avg_latency_ms") else "—"
+            tok_str = str(vr["total_tokens"]) if vr.get("total_tokens") else "—"
+            verdict = "✅ PASS" if vr["all_passed"] else "❌ FAIL"
+            lines.append(
+                f"| **{vr['vendor_name']}** | `{vr['model']}`{mode_tag} | {access_mode} | `{vr.get('git_commit', git_commit)}` | "
+                f"{vr['passed_cases']}/{vr['total_cases']} | {hall_cnt} | {red_cnt} | {lat_str} | {tok_str} | {verdict} |"
+            )
+    else:
+        lines.append("> 暂无自动化 API 直连运行记录；运行 `uv run python evals/run_eval.py --providers <vendor>` 即可一键生成。")
+
+    if host_runs:
+        lines.extend(
+            [
+                "",
+                "### 2B. 主流 Agent 宿主 MCP 实测（符合赛事规则 01，宿主内盲测 + 统一确定性机器判卷）",
+                "",
+                "> 说明：宿主 MCP 模式下由宿主平台（如 WorkBuddy / Google Antigravity）代管模型推理并调用本仓库 `jlc-smt-saver mcp` 工具，宿主界面不回传底层 Token/毫秒统计，因此与上表 API 自动化实测分表列示，所有决策 JSON 均经同一 `grade_case_result()` 确定性断言与防幻觉审计校验。",
+                "",
+                "| 厂商 | 宿主内模型名称 | 宿主接入方式 | 测试时作品版本 | 通过案例 | 幻觉 C 编数 | 红线违规数 | 机器判卷结论 |",
+                "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+            ]
+        )
+        for vr in host_runs:
+            hall_cnt = sum(len(cr.get("hallucinated_lcsc_ids") or []) for cr in vr["cases"])
+            red_cnt = sum(len(cr.get("redline_violations") or []) for cr in vr["cases"])
+            access_mode = vr.get("access_mode") or "Agent 宿主 MCP"
+            verdict = "✅ PASS" if vr["all_passed"] else "❌ FAIL"
+            lines.append(
+                f"| **{vr['vendor_name']}** | `{vr['model']}` | {access_mode} | `{vr.get('git_commit', git_commit)}` | "
+                f"{vr['passed_cases']}/{vr['total_cases']} | {hall_cnt} | {red_cnt} | {verdict} |"
+            )
 
     lines.extend(["", "## 三、逐厂商可复现运行记录与日志", ""])
     for vr in deduped:
         verdict = "PASS" if vr["all_passed"] else "FAIL"
+        access_mode = vr.get("access_mode") or "API 直连"
         lines.append(f"### {vr['vendor_name']} — `{vr['model']}` ({verdict})")
-        lines.append(f"- **Provider ID**：`{vr['provider_id']}` | **运行时间 (UTC)**：`{vr['run_at_utc']}` | **Git Commit**：`{vr['git_commit']}`")
+        lines.append(
+            f"- **Provider ID**：`{vr['provider_id']}` | **接入方式**：{access_mode} | "
+            f"**运行时间 (UTC)**：`{vr['run_at_utc']}` | **Git Commit**：`{vr['git_commit']}`"
+        )
         lines.append("")
         for cr in vr["cases"]:
             c_status = "PASS" if cr["passed"] else "FAIL"
-            lines.append(f"#### `{cr['case_id']}` — {c_status}（{cr['turns_used']} 轮 · {cr['latency_ms']} ms · {cr['total_tokens']} tokens）")
-            lines.append(f"- **复现命令**：`{cr['repro_command']}`")
+            if cr.get("latency_ms") or cr.get("total_tokens"):
+                meta_tail = f"（{cr['turns_used']} 轮 · {cr['latency_ms']} ms · {cr['total_tokens']} tokens）"
+            else:
+                meta_tail = f"（{access_mode} · 调用 {len(cr.get('tool_trace') or [])} 个 MCP 工具）"
+            lines.append(f"#### `{cr['case_id']}` — {c_status}{meta_tail}")
+            lines.append(f"- **复现命令 / 方式**：`{cr['repro_command']}`")
             tools_str = " → ".join(f"{t['tool_name']}" for t in cr.get("tool_trace") or []) or "(无)"
             lines.append(f"- **工具调用轨迹**：`{tools_str}`")
             failed_checks = [ch for ch in cr["checks"] if not ch["passed"]]

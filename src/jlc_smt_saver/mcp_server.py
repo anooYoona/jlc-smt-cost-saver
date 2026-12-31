@@ -30,7 +30,7 @@ from .rules import DEFAULT_RULES, SmtRuleConfig
 from .specs import normalize_package, parse_passive_si
 
 SERVER_NAME = "jlc-smt-cost-saver"
-SERVER_VERSION = "0.1.9"
+SERVER_VERSION = "0.2.0"
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 
 _BOARD_INPUT_PROPS: Dict[str, Any] = {
@@ -331,6 +331,17 @@ def dispatch_mcp_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         )
         payload = asdict(plan)
         payload["board"] = label
+        payload["protected_items"] = [
+            {
+                "designators": a.designators,
+                "lcsc_id": a.original_lcsc or "NO_LCSC",
+                "mpn": a.original_mpn,
+                "tier": a.tier,
+                "protection_tags": a.protection_tags,
+                "reasons": a.reasons,
+            }
+            for a in plan.protected_actions()
+        ]
         return payload
 
     if name == "jlc_smt_inspect_topology":
@@ -367,14 +378,41 @@ def dispatch_mcp_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         catalog = PartCatalog.load_default(args.get("snapshot"))
         live_client = JlcpcbSmtClient(cache_path=Path(".cache/smt_live_cache.json")) if args.get("online") else None
         catalog.enrich_components(comps, live_client=live_client)
+        excl = bool(args.get("exclude_plugins", True))
         rows = simulate_quantities(
             comps,
             qtys=qtys,
             rules=rules,
-            exclude_plugins=bool(args.get("exclude_plugins", True)),
+            exclude_plugins=excl,
             board_area_cm2=args.get("board_area_cm2"),
             is_jlceda_design=not bool(args.get("non_jlceda", False)),
         )
+        for row in rows:
+            q = int(row["qty"])
+            q_plan = build_optimization_plan(
+                comps,
+                qty=q,
+                rules=rules,
+                catalog=catalog,
+                live_client=live_client,
+                allow_plugin_dnp=excl,
+                board_area_cm2=args.get("board_area_cm2"),
+                is_jlceda_design=not bool(args.get("non_jlceda", False)),
+            )
+            uneconomical = [
+                {
+                    "designators": a.designators,
+                    "original_lcsc": a.original_lcsc,
+                    "reason": a.reasons[0] if a.reasons else "",
+                }
+                for a in q_plan.actions_by_tier("keep")
+                if any("不划算" in v for rej in a.rejected_candidates for v in rej.violations)
+            ]
+            if q_plan.recommendation:
+                row["optimized_assembly_side"] = q_plan.recommendation.assembly_side
+                row["optimized_mode"] = q_plan.recommendation.mode
+                row["optimized_full_total_cny"] = q_plan.recommendation.after_full_total_cny
+            row["uneconomical_replacements_at_qty"] = uneconomical
         return {"board": label, "rule_version": rules.rule_version, "simulations": rows}
 
     if name == "jlc_smt_apply_writeback":
@@ -397,11 +435,10 @@ def dispatch_mcp_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             allow_plugin_dnp="blue" in tiers,
         )
         res = apply_plan_to_eprj3(
-            project_path=str(project),
+            source_project_path=str(project),
             plan=plan,
             tiers=tiers,
-            board_index=int(args.get("board_index") or 0),
-            out_project_dir=args.get("out_project"),
+            output_project_dir=args.get("out_project"),
             artifacts_dir=args.get("artifacts_dir"),
         )
         return asdict(res)

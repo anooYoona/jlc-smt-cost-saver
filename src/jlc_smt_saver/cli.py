@@ -182,15 +182,22 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
     f_cb = plan.full_economic if plan.full_best_mode == "economic" else plan.full_standard
 
     print(f"=== JLC SMT 四级优化账单 · {label} (Qty={plan.qty}, Rules={plan.rule_version}) ===")
+    if plan.recommendation:
+        print(f"【最终推荐方案】{plan.recommendation.summary}")
     print("[不改原作者 PCB 布局 · 嘉立创三贴片层并列报价（只贴顶层 / 只贴底层 / 顶层,底层全贴）]")
+    rec_side = plan.recommendation.assembly_side if plan.recommendation else ""
     for sc in plan.side_comparisons:
-        manual_note = (
-            f" | 另一面自焊 {sc.other_side_manual_count} 颗"
-            if sc.other_side_manual_count > 0
-            else " | 贴片全自动"
-        )
+        if sc.assembly_side != "both" and sc.assembled_smd_count == 0:
+            continue
+        star = "★ " if sc.assembly_side == rec_side else "  "
+        if not sc.practical:
+            manual_note = f" | ⚠ 不推荐：{sc.impractical_reason}"
+        elif sc.other_side_manual_count > 0:
+            manual_note = f" | 另一面自焊 {sc.other_side_manual_count} 颗"
+        else:
+            manual_note = " | 贴片全自动"
         print(
-            f"  - {sc.label:8s} | 优化前 ¥{sc.before_total:7.2f} ({sc.before_mode:8s}, 加工¥{sc.before_processing_fee:6.2f}) "
+            f"{star}- {sc.label:8s} | 优化前 ¥{sc.before_total:7.2f} ({sc.before_mode:8s}, 加工¥{sc.before_processing_fee:6.2f}) "
             f"-> 绿+蓝 ¥{sc.after_safe_total:7.2f} (省¥{sc.after_safe_saving:6.2f}) "
             f"-> 绿+黄+蓝 ¥{sc.after_full_total:7.2f} (省¥{sc.after_full_saving:6.2f}){manual_note}"
         )
@@ -237,6 +244,16 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
                 print(f"      说明: {r}")
             for rej in a.rejected_candidates[:3]:
                 print(f"      已拦截候选 {rej.lcsc_id} ({rej.mpn}): {'; '.join(rej.violations)}")
+
+    protected_keeps = [a for a in plan.protected_actions() if a.tier == "keep"]
+    if protected_keeps:
+        print(f"\n[🛡 已自动保护 · 敏感/专用器件保持原样] ({len(protected_keeps)})")
+        for a in protected_keeps:
+            des = ",".join(a.designators)
+            tags = ",".join(a.protection_tags) if a.protection_tags else "PROTECTED"
+            print(f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}) [{tags}]")
+            for r in a.reasons:
+                print(f"      保护依据: {r}")
     return 0
 
 
@@ -314,15 +331,48 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
         board_area_cm2=args.board_area_cm2,
         is_jlceda_design=not args.non_jlceda,
     )
+    for r in rows:
+        q = int(r["qty"])
+        q_plan = build_optimization_plan(
+            comps,
+            qty=q,
+            rules=rules,
+            catalog=catalog,
+            live_client=live_client,
+            allow_plugin_dnp=args.exclude_plugins,
+            board_area_cm2=args.board_area_cm2,
+            is_jlceda_design=not args.non_jlceda,
+        )
+        uneconomical = [
+            ",".join(a.designators)
+            for a in q_plan.actions_by_tier("keep")
+            if any("不划算" in v for rej in a.rejected_candidates for v in rej.violations)
+        ]
+        if q_plan.recommendation:
+            r["optimized_assembly_side"] = q_plan.recommendation.assembly_side
+            r["optimized_mode"] = q_plan.recommendation.mode
+            r["optimized_full_total_cny"] = q_plan.recommendation.after_full_total_cny
+        r["uneconomical_replacements_at_qty"] = uneconomical
+
     if args.json:
         print(json.dumps({"board": label, "rule_version": rules.rule_version, "simulations": rows}, ensure_ascii=False, indent=2))
         return 0
+    side_cn = {"top_only": "只贴顶层", "bottom_only": "只贴底层", "both": "双面全贴"}
+    mode_cn = {"economic": "经济型", "standard": "标准型"}
     print(f"=== 打样片数动态最优求解 · {label} ({rules.rule_version}, exclude_plugins={args.exclude_plugins}) ===")
     for r in rows:
         disc = " [EDA>1㎡焊点0.005]" if r.get("large_area_joint_discount") else ""
+        opt_side = side_cn.get(str(r.get("optimized_assembly_side") or r["recommended_assembly_side"]), str(r["recommended_assembly_side"]))
+        opt_mode = mode_cn.get(str(r.get("optimized_mode") or r["recommended_mode"]), str(r["recommended_mode"]))
+        opt_total = float(r.get("optimized_full_total_cny", r["recommended_total_cny"]))
+        both_mode = mode_cn.get(str(r["both_sides_recommended_mode"]), str(r["both_sides_recommended_mode"]))
+        both_total = float(r["both_sides_recommended_total_cny"])
+        unecon = r.get("uneconomical_replacements_at_qty") or []
+        unecon_txt = f" | 大批量保持扩展料: {','.join(unecon)}" if unecon else ""
         print(
-            f"Qty={r['qty']:4d} | 经济型(elig={str(r['economic_eligible']):5s}): ¥{r['economic_total_cny']:8.2f} | "
-            f"标准型: ¥{r['standard_total_cny']:8.2f} | 推荐: {r['recommended_mode']:8s} (¥{r['recommended_total_cny']:.2f}){disc}"
+            f"Qty={r['qty']:4d} | 推荐: {opt_side}+{opt_mode} | "
+            f"优化前 ¥{r['recommended_total_cny']:7.2f} -> 替料优化后 ¥{opt_total:7.2f} "
+            f"| 原双面全贴({both_mode}): ¥{both_total:7.2f}{unecon_txt}{disc}"
         )
     return 0
 
@@ -543,116 +593,152 @@ def _cmd_rules_info(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_doctor(_args: argparse.Namespace) -> int:
+def _cmd_doctor(args: argparse.Namespace) -> int:
     res = LcedaCliDeviceProbe.check_doctor()
-    print(json.dumps(res, ensure_ascii=False, indent=2))
+    catalog = PartCatalog.load_default()
+    if getattr(args, "json", False):
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0 if res.get("ok") else 1
+
+    print("=== JLC SMT Cost Saver · 本机环境体检 ===")
+    cli_path = res.get("executable") or res.get("cli")
+    if cli_path:
+        print(f"  ✅ 嘉立创 EDA 专业版 CLI : 已找到 ({cli_path})")
+    else:
+        print("  ❌ 嘉立创 EDA 专业版 CLI : 未检测到 LCEDA-Pro 可执行文件")
+        print("     修复建议：安装嘉立创 EDA 专业版（v4.1+），或通过环境变量 LCEDA_PRO_CLI 指定路径。")
+        print("     提示：即使未安装 CLI，仍可直接使用 --bom/--pnp/--netlist 模式与 .eext 面板。")
+
+    if res.get("ok"):
+        print("  ✅ 无头 Bridge 与会话校验 : 正常（支持 .eprj3 直接提取、回写与 ERC/DRC 闭环复验）")
+    else:
+        err_msg = str(res.get("error") or res.get("stderr") or res.get("stdout") or "未知错误").strip()
+        short_err = err_msg.splitlines()[0][:180] if err_msg else "未知错误"
+        print(f"  ❌ 无头 Bridge 与会话校验 : 失败 ({short_err})")
+        if "EPERM" in err_msg or "Operation not permitted" in err_msg:
+            print("     修复建议：当前终端处于受限沙箱环境，无法访问本机 LCEDA-Pro 进程；请在普通本机终端中运行。")
+        else:
+            print("     修复建议：请先手动启动一次嘉立创 EDA 专业版并确认版本 >= 4.1，再重新执行 jlc-smt-saver doctor。")
+
+    print(
+        f"  ✅ 离线计价规则与基础库   : {DEFAULT_RULES.rule_version} "
+        f"| 已载入 {len(catalog.entries)} 颗常用基础库/高库存料号快照"
+    )
+    print("  提示：如需查看原始诊断 JSON，请执行 `jlc-smt-saver doctor --json`。")
     return 0 if res.get("ok") else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="jlc-smt-saver",
-        description="Context-aware JLC SMT cost & process optimizer for EasyEDA Pro / JLCEDA Pro",
+        description="嘉立创 EDA 专业版 SMT 选料省钱与工艺闭环 AI 助手（确定性精算 + 7 条电气红线 + MCP / Agent / .eext）",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub_helps = {
+        "analyze": "体检工程 SMT 工艺阻断项、电路语境红线与阶梯省钱估算",
+        "optimize": "运行四级省钱优化（绿/黄/蓝/红）与嘉立创三贴片层并列报价",
+        "export-order": "导出优化前后对比 BOM/PnP 及官网下单页实测对账包",
+        "simulate": "模拟不同打样片数（>=2 片）下最优贴片层、工艺档位与替料拐点",
+    }
     for name in ("analyze", "optimize", "export-order", "simulate"):
-        p = sub.add_parser(name)
-        p.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3) for direct extraction")
-        p.add_argument("--board-index", type=int, default=0, help="Board index for multi-PCB projects (default: 0)")
-        p.add_argument("--bom", help="Path to EasyEDA Pro BOM CSV/TSV")
-        p.add_argument("--pnp", help="Path to EasyEDA Pro PnP CSV/TSV")
-        p.add_argument("--netlist", help="Path to EasyEDA Pro netlist.json")
-        p.add_argument("--rules", help="Optional custom JSON rule calibration file")
-        p.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
-        p.add_argument("--board-area-cm2", type=float, default=None, help="Single-board PCB area in cm^2 (enables JLCEDA >1m^2 0.005 CNY/pad discount)")
-        p.add_argument("--non-jlceda", action="store_true", help="Disable JLCEDA-design large-area 0.005 CNY/pad discount")
-        p.add_argument("--online", action="store_true", help="Refresh stock & prices via live JLCPCB SMT API")
-        p.add_argument("--json", action="store_true", help="Output structured JSON")
+        p = sub.add_parser(name, help=sub_helps[name])
+        p.add_argument("--project", help="嘉立创 EDA 专业版工程路径（.eprj2 或 .eprj3）")
+        p.add_argument("--board-index", type=int, default=0, help="多 PCB 工程的板卡索引（默认 0）")
+        p.add_argument("--bom", help="嘉立创 EDA 专业版导出的 BOM CSV/TSV 路径")
+        p.add_argument("--pnp", help="嘉立创 EDA 专业版导出的坐标文件 PnP CSV/TSV 路径")
+        p.add_argument("--netlist", help="嘉立创 EDA 专业版导出的网表 netlist.json 路径")
+        p.add_argument("--rules", help="可选自定义费率规则校准 JSON 文件")
+        p.add_argument("--snapshot", help="可选自定义基础库快照 JSON 文件")
+        p.add_argument("--board-area-cm2", type=float, default=None, help="单片 PCB 面积 (cm²)，用于计算 EDA 设计超 1㎡ 焊点半价（¥0.005/焊盘）")
+        p.add_argument("--non-jlceda", action="store_true", help="非嘉立创 EDA 设计（关闭超 1㎡ 焊点半价规则）")
+        p.add_argument("--online", action="store_true", help="联网查询嘉立创 SMT 公开接口刷新实时库存与单价（断网自动回退离线快照）")
+        p.add_argument("--json", action="store_true", help="输出结构化 JSON")
         if name == "analyze":
-            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="贴片片数（>= 2，默认 5）")
             p.set_defaults(func=_cmd_analyze)
         elif name == "optimize":
-            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
-            p.add_argument("--no-plugin-dnp", action="store_true", help="Keep through-hole plugins in SMT BOM")
-            p.add_argument("--export-plan", help="Export structured optimization plan JSON for M2 writeback")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="贴片片数（>= 2，默认 5）")
+            p.add_argument("--no-plugin-dnp", action="store_true", help="保留直插/插件件在 SMT BOM 中，不转为手焊")
+            p.add_argument("--export-plan", help="导出结构化优化方案 JSON（用于审阅或写回）")
             p.set_defaults(func=_cmd_optimize)
         elif name == "export-order":
-            p.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
-            p.add_argument("--tiers", default="green,yellow,blue", help="Comma-separated tiers to apply (default: green,yellow,blue)")
-            p.add_argument("--gerber", help="Optional Gerber zip path to copy into before/ and after/")
-            p.add_argument("--out", required=True, help="Output directory for before/ and after/ verification packs")
+            p.add_argument("--qty", type=_min_qty_type, default=5, help="贴片片数（>= 2，默认 5）")
+            p.add_argument("--tiers", default="green,yellow,blue", help="要应用的分级，逗号分隔（默认 green,yellow,blue）")
+            p.add_argument("--gerber", help="可选 Gerber 压缩包路径，同步复制到 before/ 与 after/")
+            p.add_argument("--out", required=True, help="对账包输出目录")
             p.set_defaults(func=_cmd_export_order)
         else:
-            p.add_argument("--qtys", default="2,5,20,50,100", help="Comma-separated board quantities (each >= 2)")
-            p.add_argument("--exclude-plugins", action="store_true", help="Exclude through-hole/plugin parts (hand-solder DNP)")
+            p.add_argument("--qtys", default="2,5,20,50,100", help="逗号分隔的打样片数列表（每项 >= 2）")
+            p.add_argument("--exclude-plugins", action="store_true", help="排除直插/插件件（按手焊 DNP 计价）")
             p.set_defaults(func=_cmd_simulate)
 
-    p_flip = sub.add_parser("flip-check")
-    p_flip.add_argument("--epcb2", help="Direct path to .epcb2 file for exact Courtyard flip search")
-    p_flip.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3)")
+    p_flip = sub.add_parser("flip-check", help="基于 .epcb2 Courtyard 或坐标文件评估背面贴片翻回正面的空间与语境风险")
+    p_flip.add_argument("--epcb2", help=".epcb2 PCB 文件路径（启用精确 Courtyard 空间搜索）")
+    p_flip.add_argument("--project", help="嘉立创 EDA 专业版工程路径（.eprj2 或 .eprj3）")
     p_flip.add_argument("--board-index", type=int, default=0)
-    p_flip.add_argument("--bom", help="Optional BOM CSV/TSV")
-    p_flip.add_argument("--pnp", help="Optional PnP CSV/TSV")
-    p_flip.add_argument("--netlist", help="Optional netlist.json")
-    p_flip.add_argument("--clearance", type=float, default=0.6, help="Min top-side clearance in mm (default: 0.6)")
-    p_flip.add_argument("--json", action="store_true")
+    p_flip.add_argument("--bom", help="可选 BOM CSV/TSV")
+    p_flip.add_argument("--pnp", help="可选 PnP CSV/TSV")
+    p_flip.add_argument("--netlist", help="可选 netlist.json")
+    p_flip.add_argument("--clearance", type=float, default=0.6, help="正面最小安全间距 (mm)，默认 0.6")
+    p_flip.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_flip.set_defaults(func=_cmd_flip_check)
 
-    p_apply = sub.add_parser("apply")
-    p_apply.add_argument("--project", required=True, help="Path to .eprj3 project folder or file")
+    p_apply = sub.add_parser("apply", help="将确认后的优化方案安全写回 .eprj3 原理图与 PCB，并自动跑网表等价与 ERC/DRC 门禁")
+    p_apply.add_argument("--project", required=True, help=".eprj3 工程目录或文件路径")
     p_apply.add_argument("--board-index", type=int, default=0)
-    p_apply.add_argument("--bom", help="Optional BOM override")
-    p_apply.add_argument("--pnp", help="Optional PnP override")
-    p_apply.add_argument("--netlist", help="Optional netlist override")
-    p_apply.add_argument("--rules", help="Optional custom JSON rule calibration file")
-    p_apply.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
-    p_apply.add_argument("--online", action="store_true")
-    p_apply.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
-    p_apply.add_argument("--tiers", default="green,yellow,blue", help="Tiers to write back (default: green,yellow,blue)")
-    p_apply.add_argument("--out-project", help="Clone .eprj3 to this directory before applying (preserves original)")
-    p_apply.add_argument("--artifacts-dir", help="Directory for ECO report, BOM_after.csv, and PnP_after.csv")
-    p_apply.add_argument("--json", action="store_true")
+    p_apply.add_argument("--bom", help="可选 BOM 覆盖路径")
+    p_apply.add_argument("--pnp", help="可选 PnP 覆盖路径")
+    p_apply.add_argument("--netlist", help="可选网表覆盖路径")
+    p_apply.add_argument("--rules", help="可选自定义费率规则 JSON 文件")
+    p_apply.add_argument("--snapshot", help="可选自定义基础库快照 JSON 文件")
+    p_apply.add_argument("--online", action="store_true", help="联网刷新实时库存与单价")
+    p_apply.add_argument("--qty", type=_min_qty_type, default=5, help="贴片片数（>= 2，默认 5）")
+    p_apply.add_argument("--tiers", default="green,yellow,blue", help="写回分级（默认 green,yellow,blue）")
+    p_apply.add_argument("--out-project", help="先克隆 .eprj3 到该目录再写回（保护原工程不被修改）")
+    p_apply.add_argument("--artifacts-dir", help="ECO 变更报告及优化后 BOM/PnP 输出目录")
+    p_apply.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_apply.set_defaults(func=_cmd_apply)
 
-    p_agent = sub.add_parser("agent", help="Run Tool-Calling AI Agent across 11 global LLM providers")
-    p_agent.add_argument("--provider", required=True, help=f"LLM provider ID ({', '.join(PROVIDER_PRESETS.keys())}, or custom)")
-    p_agent.add_argument("--model", help="Override default model name/version for the chosen provider")
-    p_agent.add_argument("--api-key", help="Explicit API key (otherwise read from provider environment variable)")
-    p_agent.add_argument("--base-url", help="Override API endpoint URL (e.g. OpenRouter / SiliconFlow / local Ollama)")
-    p_agent.add_argument("--protocol", choices=["openai", "anthropic", "gemini"], help="Override wire protocol")
-    p_agent.add_argument("--prompt", default="请全面体检本工程的 SMT 成本与安全红线，按最省钱且绝对不烧板的原则给出可执行建议，并研判所有冲突项与背面贴片方案。", help="Natural-language user engineering constraints")
-    p_agent.add_argument("--project", help="Path to EasyEDA Pro project (.eprj2 or .eprj3)")
+    p_agent = sub.add_parser("agent", help="启动多厂商 Tool-Calling AI 工程师（内置 11 家全球模型预设 + 防幻觉审计）")
+    p_agent.add_argument("--provider", required=True, help=f"模型厂商 ID（{', '.join(PROVIDER_PRESETS.keys())} 或 custom）")
+    p_agent.add_argument("--model", help="覆盖该厂商默认模型名")
+    p_agent.add_argument("--api-key", help="显式传入 API Key（默认读取对应环境变量）")
+    p_agent.add_argument("--base-url", help="自定义 API 地址（支持 OpenRouter / 硅基流动 / 本地 Ollama）")
+    p_agent.add_argument("--protocol", choices=["openai", "anthropic", "gemini"], help="覆盖协议类型")
+    p_agent.add_argument("--prompt", default="请全面体检本工程的 SMT 成本与安全红线，按最省钱且绝对不烧板的原则给出可执行建议，并研判所有冲突项与背面贴片方案。", help="自然语言工程要求")
+    p_agent.add_argument("--project", help="嘉立创 EDA 专业版工程路径（.eprj2 或 .eprj3）")
     p_agent.add_argument("--board-index", type=int, default=0)
-    p_agent.add_argument("--bom", help="Path to EasyEDA Pro BOM CSV/TSV")
-    p_agent.add_argument("--pnp", help="Path to EasyEDA Pro PnP CSV/TSV")
-    p_agent.add_argument("--netlist", help="Path to EasyEDA Pro netlist.json")
-    p_agent.add_argument("--epcb2", help="Optional .epcb2 path for exact Courtyard flip check")
-    p_agent.add_argument("--rules", help="Optional custom JSON rule calibration file")
-    p_agent.add_argument("--snapshot", help="Optional custom Basic Parts snapshot JSON file")
+    p_agent.add_argument("--bom", help="BOM CSV/TSV 路径")
+    p_agent.add_argument("--pnp", help="PnP CSV/TSV 路径")
+    p_agent.add_argument("--netlist", help="netlist.json 路径")
+    p_agent.add_argument("--epcb2", help="可选 .epcb2 路径（启用精确 Courtyard 翻面搜索）")
+    p_agent.add_argument("--rules", help="可选自定义费率规则 JSON 文件")
+    p_agent.add_argument("--snapshot", help="可选自定义基础库快照 JSON 文件")
     p_agent.add_argument("--board-area-cm2", type=float, default=None)
     p_agent.add_argument("--non-jlceda", action="store_true")
     p_agent.add_argument("--online", action="store_true")
-    p_agent.add_argument("--qty", type=_min_qty_type, default=5, help="Board assembly quantity (>= 2, default: 5)")
+    p_agent.add_argument("--qty", type=_min_qty_type, default=5, help="贴片片数（>= 2，默认 5）")
     p_agent.add_argument("--max-turns", type=int, default=8)
     p_agent.add_argument("--timeout", type=float, default=90.0)
-    p_agent.add_argument("--save-trace", help="Save full reproducible Agent trace JSON to file")
+    p_agent.add_argument("--save-trace", help="保存可复现的完整工具调用轨迹 JSON 文件")
     p_agent.add_argument("--json", action="store_true")
     p_agent.set_defaults(func=_cmd_agent)
 
-    p_prov = sub.add_parser("providers", help="List all 11 built-in global LLM providers and API key status")
-    p_prov.add_argument("--json", action="store_true")
+    p_prov = sub.add_parser("providers", help="查看内置 11 家全球大模型厂商预设与本机 API Key 就绪状态")
+    p_prov.add_argument("--json", action="store_true", help="输出结构化 JSON")
     p_prov.set_defaults(func=_cmd_providers)
 
-    p_mcp = sub.add_parser("mcp", help="Start zero-dependency stdio MCP server (for Antigravity / Claude Code / Codex / Trae / JLC Agent)")
-    p_mcp.add_argument("--print-config", action="store_true", help="Print ready-to-paste mcpServers JSON config and exit")
+    p_mcp = sub.add_parser("mcp", help="启动零依赖 stdio MCP Server（兼容 WorkBuddy / Antigravity / Claude Code / Codex / Trae）")
+    p_mcp.add_argument("--print-config", action="store_true", help="打印带绝对路径的 mcpServers JSON 配置并退出")
     p_mcp.set_defaults(func=_cmd_mcp)
 
-    p_rules = sub.add_parser("rules-info")
-    p_rules.add_argument("--rules", help="Optional custom JSON rule calibration file")
+    p_rules = sub.add_parser("rules-info", help="查看当前生效的国内嘉立创 SMT 费率规则详情（JSON）")
+    p_rules.add_argument("--rules", help="可选自定义费率规则 JSON 文件")
     p_rules.set_defaults(func=_cmd_rules_info)
 
-    p_doc = sub.add_parser("doctor")
+    p_doc = sub.add_parser("doctor", help="检查本机嘉立创 EDA 专业版 CLI、Bridge 连接与离线规则库状态")
+    p_doc.add_argument("--json", action="store_true", help="输出原始 JSON 诊断详情")
     p_doc.set_defaults(func=_cmd_doctor)
     return parser
 

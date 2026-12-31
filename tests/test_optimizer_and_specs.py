@@ -162,7 +162,7 @@ class TestFourTierOptimizer(unittest.TestCase):
         self.assertEqual(len(reds), 1)
         self.assertEqual(reds[0].original_lcsc, "C72043")
         self.assertTrue(
-            any("Pinout mismatch" in v for rej in reds[0].rejected_candidates for v in rej.violations)
+            any("引脚/极性冲突" in v for rej in reds[0].rejected_candidates for v in rej.violations)
         )
 
     def test_100v_cap_on_20v_rail_selects_50v_yellow_and_blocks_16v(self) -> None:
@@ -243,7 +243,7 @@ class TestFourTierOptimizer(unittest.TestCase):
         keeps = plan_500.actions_by_tier("keep")
         self.assertEqual(len(keeps), 1)
         self.assertTrue(
-            any("Not cost-effective" in v for rej in keeps[0].rejected_candidates for v in rej.violations)
+            any("不划算" in v for rej in keeps[0].rejected_candidates for v in rej.violations)
         )
 
     def test_ntc_thermistor_not_replaced_by_fixed_resistor(self) -> None:
@@ -296,7 +296,7 @@ class TestFourTierOptimizer(unittest.TestCase):
         plan = build_optimization_plan([ic], qty=5, catalog=self._sample_catalog())
         reds = plan.actions_by_tier("red")
         self.assertEqual(len(reds), 1)
-        self.assertTrue(any("pseudo-LCSC" in r for r in reds[0].reasons))
+        self.assertTrue(any("伪 C 编号" in r for r in reds[0].reasons))
 
     def test_missing_lcsc_auto_binds_basic_part_and_catches_value_mpn_conflict(self) -> None:
         cat = PartCatalog.load_default()

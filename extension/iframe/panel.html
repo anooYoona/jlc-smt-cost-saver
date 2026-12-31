@@ -1054,8 +1054,12 @@
         <input id="aiModel" type="text" placeholder="如 deepseek-flash / glm-5.3-flash / gemini-helium" />
       </div>
       <div class="ai-field">
-        <label>API Key（仅存本机浏览器，不上传他处）</label>
+        <label>API Key（默认仅存本次会话内存，不写入硬盘）</label>
         <input id="aiKey" type="password" placeholder="留空也可点击下方「复制 AI 诊断包」免 Key 使用" />
+        <label style="display:flex;align-items:center;gap:5px;margin-top:4px;font-weight:400;color:var(--muted);cursor:pointer;">
+          <input id="aiSessionOnly" type="checkbox" checked style="width:auto;height:auto;" />
+          <span>仅本次会话使用（不写入本机 localStorage；取消勾选会以明文缓存在本机，请勿在公共电脑使用）</span>
+        </label>
       </div>
       <div class="ai-field">
         <label>接口地址 Base URL（自动填充，可改中转/聚合地址）</label>
@@ -1075,16 +1079,35 @@
   </div>
 </div>
 
+<script src="./rules_data.js"></script>
 <script src="./catalog_data.js"></script>
 <script>
 (function () {
   'use strict';
 
   const APP_VERSION = '0.2.0';
+  const RAW_RULES = (typeof window !== 'undefined' && window.JLC_SMT_RULES) ? window.JLC_SMT_RULES : {};
   const RULES = {
-    ruleVersion: 'jlc-cn-calibrated-202612',
-    econSetup: 50, econStencil: 0, econBasicFee: 0, econExtFee: 20, econSmdJoint: 0.01, econPluginJoint: 0.10, econPackaging: 0,
-    stdSetupSingle: 150, stdSetupDouble: 300, stdStencilPerSide: 50, stdBasicFee: 8, stdExtFee: 8, stdSmdJoint: 0.01, stdPluginJoint: 0.10, stdPackaging: 3.23
+    ruleVersion: RAW_RULES.rule_version || 'jlc-cn-calibrated-202612',
+    econSetup: RAW_RULES.economic_setup_fee ?? 50,
+    econStencil: RAW_RULES.economic_stencil_fee ?? 0,
+    econBasicFee: RAW_RULES.economic_basic_feeder_fee ?? 0,
+    econPrefFee: RAW_RULES.economic_preferred_feeder_fee ?? 0,
+    econExtFee: RAW_RULES.economic_extended_feeder_fee ?? 20,
+    econSmdJoint: RAW_RULES.economic_smd_joint_fee ?? 0.01,
+    econPluginJoint: RAW_RULES.economic_plugin_joint_fee ?? 0.10,
+    econPackaging: RAW_RULES.economic_packaging_fee ?? 0,
+    econMinPitchMm: RAW_RULES.economic_min_pitch_mm ?? 0.40,
+    stdSetupSingle: RAW_RULES.standard_setup_fee_single ?? 150,
+    stdSetupDouble: RAW_RULES.standard_setup_fee_double ?? 300,
+    stdStencilPerSide: RAW_RULES.standard_stencil_fee_per_side ?? 50,
+    stdBasicFee: RAW_RULES.standard_basic_feeder_fee ?? 8,
+    stdPrefFee: RAW_RULES.standard_preferred_feeder_fee ?? 8,
+    stdExtFee: RAW_RULES.standard_extended_feeder_fee ?? 8,
+    stdSmdJoint: RAW_RULES.standard_smd_joint_fee ?? 0.01,
+    stdPluginJoint: RAW_RULES.standard_plugin_joint_fee ?? 0.10,
+    stdPackaging: RAW_RULES.standard_packaging_fee ?? 3.23,
+    stdMinPitchMm: RAW_RULES.standard_min_pitch_mm ?? 0.35
   };
   const PRESET_QTYS = new Set([2, 5, 10, 20, 50, 100, 200, 500]);
   const SIDE_LABELS = { top_only: '只贴顶层', bottom_only: '只贴底层', both: '顶层,底层全贴' };
@@ -1323,13 +1346,22 @@
         pluginJoints += (c.pinCount || 2);
       } else {
         if (c.side === 'bottom') botSmd++; else topSmd++;
-        let pads = c.pinCount || 2;
-        if (pads === 3 && /(?:SOT-?89(?:-3)?|SOT-?223|TO-?252|DPAK)/i.test(c.footprint || '')) pads = 4;
+        let pads = Math.max(1, c.pinCount || 2);
+        const fpStr = String(c.footprint || '');
+        if (pads === 3 && /(?:SOT-?89(?:-3)?|SOT-?223|TO-?252|DPAK)/i.test(fpStr)) {
+          pads = 4;
+        } else {
+          const epM = fpStr.match(/(?:ESOP|HSOP|HTSSOP|QFN|DFN)[-_]?(\d+)(?:$|[^0-9])/i);
+          if (epM && (fpStr.toUpperCase().includes('EP') || /^(?:ESOP|HSOP|HTSSOP)/i.test(fpStr))) {
+            const perim = parseInt(epM[1], 10);
+            if (pads === perim) pads = perim + 1;
+          }
+        }
         smdJoints += pads;
       }
       if (/(?:^|[^0-9])(0201|01005)(?:[^0-9]|$)/.test(c.footprint || '')) has0201 = true;
-      const pm = String(c.footprint || '').match(/[-_]P(\d+(?:\.\d+)?)(?:$|[-_])/i);
-      if (pm && parseFloat(pm[1]) >= 0.15 && parseFloat(pm[1]) <= 0.40) finePitch = true;
+      const pm = String(c.footprint || '').match(/(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])/i);
+      if (pm && parseFloat(pm[1]) >= 0.15 && parseFloat(pm[1]) <= RULES.econMinPitchMm) finePitch = true;
     }
 
     const isDouble = topSmd > 0 && botSmd > 0;
@@ -1337,17 +1369,19 @@
     if (mode === 'economic') {
       if (isDouble) blockers.push('双面贴片(底' + botSmd + '颗)');
       if (has0201) blockers.push('含0201封装');
-      if (finePitch) blockers.push('含≤0.4mm细间距');
+      if (finePitch) blockers.push('含≤' + RULES.econMinPitchMm + 'mm细间距');
     }
 
     let basicTypes = 0, extTypes = 0, pluginTypes = 0, feederFee = 0, compCost = 0;
     for (const grp of groups.values()) {
       const r = grp[0];
       if (r.mountType === 'plugin') pluginTypes++;
-      const isBasic = r.partClass === 'basic' || r.partClass === 'preferred';
-      if (isBasic) {
+      if (r.partClass === 'basic') {
         basicTypes++;
         feederFee += (mode === 'economic' ? RULES.econBasicFee : RULES.stdBasicFee);
+      } else if (r.partClass === 'preferred') {
+        basicTypes++;
+        feederFee += (mode === 'economic' ? RULES.econPrefFee : RULES.stdPrefFee);
       } else {
         extTypes++;
         feederFee += (mode === 'economic' ? RULES.econExtFee : RULES.stdExtFee);
@@ -2481,20 +2515,37 @@
     try { saved = JSON.parse(localStorage.getItem(AI_CFG_KEY) || 'null'); } catch (_e) {}
     const pid = (saved && AI_PRESETS[saved.provider]) ? saved.provider : 'deepseek';
     const pre = AI_PRESETS[pid];
+    const sessionOnly = (saved && typeof saved.sessionOnly === 'boolean') ? saved.sessionOnly : true;
     document.getElementById('aiProvider').value = pid;
     document.getElementById('aiModel').value = (saved && saved.model) || pre.model;
     document.getElementById('aiBaseUrl').value = (saved && saved.baseUrl) || pre.url;
-    document.getElementById('aiKey').value = (saved && saved.apiKey) || '';
+    const chk = document.getElementById('aiSessionOnly');
+    if (chk) chk.checked = sessionOnly;
+    document.getElementById('aiKey').value = (!sessionOnly && saved && saved.apiKey) ? saved.apiKey : '';
   }
 
   function saveAiConfig() {
+    const chk = document.getElementById('aiSessionOnly');
+    const sessionOnly = chk ? !!chk.checked : true;
     const cfg = {
       provider: document.getElementById('aiProvider').value,
       model: document.getElementById('aiModel').value.trim(),
       baseUrl: document.getElementById('aiBaseUrl').value.trim(),
-      apiKey: document.getElementById('aiKey').value.trim()
+      apiKey: document.getElementById('aiKey').value.trim(),
+      sessionOnly
     };
-    try { localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch (_e) {}
+    try {
+      const toPersist = {
+        provider: cfg.provider,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        sessionOnly
+      };
+      if (!sessionOnly && cfg.apiKey) {
+        toPersist.apiKey = cfg.apiKey;
+      }
+      localStorage.setItem(AI_CFG_KEY, JSON.stringify(toPersist));
+    } catch (_e) {}
     return cfg;
   }
 
@@ -2737,6 +2788,14 @@
     closeAiModal();
     renderAll();
     showBanner('已采纳 AI 推荐并完成 ' + cnt + ' 组排雷选型绑定，上方报价已实时重算（点击右下角「应用勾选方案」即可批量写回工程）。', 'ok');
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__JLC_SMT_TEST_API__ = { RULES, evalCost, bestCost };
+  }
+
+  if (typeof document === 'undefined' || !document.getElementById || !document.getElementById('scanBtn')) {
+    return;
   }
 
   document.getElementById('scanBtn').addEventListener('click', scanCurrentEdaProject);

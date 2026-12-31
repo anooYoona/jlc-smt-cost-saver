@@ -23,4 +23,5 @@ extension/build/
 .tmp/
 exports/
 evals/providers.local.json
+docs/DEV_PLAN.md
 *.bak

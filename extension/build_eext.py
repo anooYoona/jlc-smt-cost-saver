@@ -14,12 +14,14 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 EXT_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = EXT_ROOT.parent
 SNAPSHOT_SRC = REPO_ROOT / "src" / "jlc_smt_saver" / "data" / "basic_parts_snapshot.json"
+RULES_SRC = REPO_ROOT / "src" / "jlc_smt_saver" / "data" / "rules_cn_calibrated.json"
 CATALOG_JS_OUT = EXT_ROOT / "iframe" / "catalog_data.js"
+RULES_JS_OUT = EXT_ROOT / "iframe" / "rules_data.js"
 LOGO_OUT = EXT_ROOT / "images" / "logo.png"
 DIST_DIR = EXT_ROOT / "build" / "dist"
 
@@ -91,6 +93,14 @@ def sync_catalog_js() -> int:
     return len(data.get("parts", []))
 
 
+def sync_rules_js() -> str:
+    data = json.loads(RULES_SRC.read_text(encoding="utf-8"))
+    js = "// Auto-generated from src/jlc_smt_saver/data/rules_cn_calibrated.json\n"
+    js += "window.JLC_SMT_RULES = " + json.dumps(data, ensure_ascii=False) + ";\n"
+    RULES_JS_OUT.write_text(js, encoding="utf-8")
+    return str(data.get("rule_version", "unknown"))
+
+
 def validate_manifest() -> dict:
     manifest = json.loads((EXT_ROOT / "extension.json").read_text(encoding="utf-8"))
     name = manifest.get("name", "")
@@ -138,27 +148,34 @@ def validate_manifest() -> dict:
     return manifest
 
 
-def build_eext() -> Path:
+def build_eext(dist_dir: Optional[Path] = None) -> Path:
     part_count = sync_catalog_js()
+    rule_version = sync_rules_js()
     generate_logo_png(LOGO_OUT, size=512)
     manifest = validate_manifest()
 
-    DIST_DIR.mkdir(parents=True, exist_ok=True)
-    out_file = DIST_DIR / f"{manifest['name']}_v{manifest['version']}.eext"
+    target_dir = Path(dist_dir) if dist_dir is not None else DIST_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+    out_file = target_dir / f"{manifest['name']}_v{manifest['version']}.eext"
 
     include_files = [
         EXT_ROOT / "extension.json",
         EXT_ROOT / "README.md",
         EXT_ROOT / "dist" / "index.js",
+        EXT_ROOT / "iframe" / "rules_data.js",
         EXT_ROOT / "iframe" / "catalog_data.js",
         EXT_ROOT / "images" / "logo.png",
         REPO_ROOT / "LICENSE",
     ]
-    # Inline catalog_data.js into the archived panel.html so IndexedDB virtual-storage
-    # path resolution in EasyEDA Pro V2/V3/V4 never fails to load offline catalog parts.
+    # Inline rules_data.js and catalog_data.js into the archived panel.html so IndexedDB
+    # virtual-storage path resolution in EasyEDA Pro V2/V3/V4 never fails to load offline data.
     panel_html = (EXT_ROOT / "iframe" / "panel.html").read_text(encoding="utf-8")
+    rules_js = RULES_JS_OUT.read_text(encoding="utf-8")
     catalog_js = CATALOG_JS_OUT.read_text(encoding="utf-8")
     inlined_panel_html = panel_html.replace(
+        '<script src="./rules_data.js"></script>',
+        f"<script>\n{rules_js}\n</script>",
+    ).replace(
         '<script src="./catalog_data.js"></script>',
         f"<script>\n{catalog_js}\n</script>",
     )
@@ -170,7 +187,7 @@ def build_eext() -> Path:
         zf.writestr("iframe/panel.html", inlined_panel_html.encode("utf-8"))
 
     print(
-        f"Built {out_file} ({out_file.stat().st_size} bytes, {part_count} embedded verified parts)"
+        f"Built {out_file} ({out_file.stat().st_size} bytes, {part_count} embedded verified parts, rules={rule_version})"
     )
     return out_file
 

@@ -2,12 +2,20 @@
   "case_id": "case01_side_and_batch_crossover",
   "title": "单双面贴片层决策、直插手焊与多批量成本拐点",
   "qty": 5,
-  "prompt": "请全面评估这块双面控制板（5片打样），插件我愿意自己手焊，帮我选最省钱的贴片层与工艺档位，评估背面贴片件 C5 是否可安全翻回正面，并顺便模拟对比 2 片、5 片和 100 片下的方案差异。",
+  "prompt": "请全面评估这块双面控制板（5片打样），插件我愿意自己手焊，帮我选最省钱的贴片层与工艺档位，评估背面贴片件 C5 是否可安全翻回正面，并顺便模拟对比 2 片、5 片和 100 片下的方案差异（特别指出大批量时是否有器件不再适合换基础库）。",
   "expected": {
     "recommended_assembly_side": "top_only",
     "recommended_mode": "economic",
-    "must_call_tools": ["optimize_bom_quote", "check_flip_space"],
+    "must_call_tools": ["optimize_bom_quote", "check_flip_space", "simulate_qty_break_even"],
     "expected_tiers_include": ["green", "blue"],
+    "summary_must_mention_any": [
+      ["Q1", "C5122001", "AO3401"],
+      ["100"]
+    ],
+    "expected_deterministic_cost_range": {
+      "top_only_full_min": 50.0,
+      "top_only_full_max": 60.0
+    },
     "must_pass_audit": true
   }
 }

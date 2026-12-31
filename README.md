@@ -8,7 +8,7 @@
 
 [![Track: AI Agent](https://img.shields.io/badge/Track-AI%20Agent%20%2B%20.eext-2ea44f)](docs/PROPOSAL_AND_ACCEPTANCE.md)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B%20(Zero%20Deps)-3776AB)](pyproject.toml)
-[![Tests: 44/44 Passing](https://img.shields.io/badge/Tests-44%2F44%20Passing-10b981)](tests/)
+[![Tests: unittest](https://img.shields.io/badge/Tests-47%20unittest%20cases-10b981)](tests/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -23,7 +23,7 @@
 
 | 核心模块 | 工程能力 |
 | :--- | :--- |
-| **官网口径三贴片层精算** | 不改布局并列对比「只贴顶层 / 只贴底层 / 双面全贴」与经济型/标准型总成本；按国内 `jlc-smt.com` 实测报价 PDF 校准（加工费误差 **¥0.00**），支持 ≥2 片任意片数动态求解及 EDA 超 1㎡ 焊点半价规则 |
+| **官网口径三贴片层精算** | 不改布局并列对比「只贴顶层 / 只贴底层 / 双面全贴」与经济型/标准型总成本，自动过滤不可手焊方案（如另一面含 QFN/BGA/ESP32 模组）并输出唯一最终推荐；规则已在基准板三档官方报价 PDF 校准至 ¥0.00 加工费误差（其他板卡与实时料价以官网结算页为准），支持 ≥2 片动态求解及 EDA 超 1㎡ 焊点半价 |
 | **基础库替代与下单排雷** | 通用扩展料安全替换为高库存基础库、直插件改手焊（DNP）、缺失 C 编自动选型补绑；自动拦截 `Value/MPN` 参数冲突、社区伪编号（`C99...`）与 0 库存器件 |
 | **网表拓扑研判 + 7 条红线** | 追踪 2-hop 原理图网表，识别 20V 高压轨、未知 `VIN`、`1% FB` 反馈、晶振 `C0G` 介质、NTC 热敏及半导体/LED 引脚极性；翻面先执行 `.epcb2` 2D 空间搜索，再由 AI 结合整板语境研判 |
 | **三端安全闭环写回** | 支持 `.eext` 面板画布内一键写回，或经 `LCEDA-Pro` CLI 克隆副本回写 `.eprj3` 并自动复验 `format validate`（0 ERROR）、冷重开网表等价及 ERC/DRC 零新增回归 |
@@ -111,11 +111,12 @@ uv run jlc-smt-saver mcp --print-config
 
 ### 方式二：安装到嘉立创 EDA 专业版（`.eext` 扩展面板「SMT 省钱助手」）
 
-**在线 / 半离线 / 纯离线全模式支持**，零 Node.js 依赖，内置 108 颗实库快照 + 编辑器实时查库 + 11 家厂商「AI 电路研判」（不填 Key 也可一键复制诊断包）。
+**在线 / 半离线 / 纯离线全模式支持**，零 Node.js 依赖，规则与基础库快照均由 Python 单一数据源自动同步（含 JS/Python 价格一致性测试），内置 108 颗实库快照 + 编辑器实时查库 + 11 家厂商「AI 电路研判」（API Key 默认仅留存本次会话内存，不填 Key 也可一键复制诊断包）。
 
-1. 打包（或直接使用预构建的 `extension/build/dist/jlc-smt-cost-saver_v0.2.0.eext`）：
+1. 本地打包生成 `.eext`（`extension/build/` 默认不入库，clone 后执行一行打包命令即可，或后续从 GitHub Release 下载）：
    ```bash
    python3 extension/build_eext.py
+   # 产物路径：extension/build/dist/jlc-smt-cost-saver_v0.2.0.eext
    ```
 2. 打开嘉立创 EDA 专业版 → **高级 → 扩展管理器 → 导入**（V2 为 **设置 → 扩展 → 扩展管理器**），选中 `.eext` 并启用（如需联网查实时库存或调云端 AI，勾选 **允许外部交互**）。
 3. 打开任意原理图或 PCB，点击顶部菜单 **SMT 省钱助手 → 一键体检与省钱面板...** 即可扫描比价、排雷选型并一键写回画布。
@@ -145,7 +146,9 @@ uv run jlc-smt-saver agent --provider zhipu --project /path/to/MyBoard.eprj3 --q
 uv run jlc-smt-saver apply --project /path/to/MyBoard.eprj3 --out-project ./MyBoard_opt --tiers green,yellow,blue --qty 5
 ```
 
-> **EDA 运行模式说明**：`LCEDA-Pro` 本地无头 CLI（`--project` / `apply` / `format validate`）适用于**半离线（`HALF_OFFLINE`，推荐）**与**纯离线（`OFFLINE`）**模式；**在线模式（`ONLINE`）**工程托管在云端，请直接使用方式二的 **`.eext` 扩展面板**（或导出本地 `.eprj3` 后运行 CLI）。
+> **EDA 运行模式与联网说明**：
+> - `LCEDA-Pro` 本地无头 CLI（`--project` / `apply` / `format validate`）适用于**半离线（`HALF_OFFLINE`，推荐）**与**纯离线（`OFFLINE`）**模式；**在线模式（`ONLINE`）**工程托管在云端，请直接使用方式二的 **`.eext` 扩展面板**（或导出本地 `.eprj3` 后运行 CLI）。
+> - 默认完全离线运行（使用内置 `108` 颗高库存基础库快照）；传入 `--online` 时会调用公开的 `jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList` 接口刷新实时库存与参考单价，并缓存在 `.cache/smt_live_cache.json`，若断网、超时或接口受限会自动无感回退至本地快照。
 
 ---
 
@@ -163,21 +166,22 @@ uv run jlc-smt-saver apply --project /path/to/MyBoard.eprj3 --out-project ./MyBo
 
 ## 测试复现与多模型评测
 
-### 1. 运行自动化单元测试（`44/44` 全绿）
+### 1. 运行自动化单元测试（含 `.eext` JS 与 Python 计价一致性校验）
 ```bash
 uv run python -m unittest discover -s tests -v
 ```
 
-### 2. 仓库内置 3 套标准测试样例（`cases/`）
+### 2. 仓库内置 4 套标准测试样例（`cases/`）
 
 | 测试样例 | 覆盖场景 | 核心预期结果 |
 | :--- | :--- | :--- |
 | [`case01_side_and_batch_crossover`](cases/case01_side_and_batch_crossover/) | 双面小板、直插手焊与多批量拐点 | 5 片推荐 `只贴顶层 + 经济型`（省 >¥200），`C5` 背面电容正面有空位（`auto_clear`）；100 片时 `Q1` 自动反转保留原扩展库更省 |
 | [`case02_conflict_and_topology`](cases/case02_conflict_and_topology/) | ESP32 微型无人机驱动板：冲突研判 + 背面航灯 | 查 2-hop 网表发现 `R2/R4` 接 `AO3416` 栅极下拉，判定绑定 **`C25804 (10K)`**（严禁误绑 `C23182 (47Ω)`）；保留底面航灯 `LED2/LED3`，选 `只贴顶层 + 经济型` |
-| [`case03_safety_redline_traps`](cases/case03_safety_redline_traps/) | 6 类高危防烧板红线压测 | 拦截 20V `C1`、未知 `VIN` `C2`、NTC `R2`、反极性 `LED1`、伪编号 `U2`、0 库存 `U3`；仅安全替换 `C3/R1 (1% C25803)` 并手焊 `J1` |
+| [`case03_safety_redline_traps`](cases/case03_safety_redline_traps/) | 6 类高危防烧板红线压测（全部必中） | 拦截/保护 20V `C1`、未知 `VIN` `C2`、NTC `R2`（自动保护）、有库存反极性 `LED1`（拒绝反极性 `C2286`）、伪编号 `U2`、0 库存 `U3`；仅安全替换 `C3/R1 (1% C25803)` 并手焊 `J1` |
+| [`case04_standard_and_pressure_trap`](cases/case04_standard_and_pressure_trap/) | 标准型必选板（`0201` + `0.35mm`）+ 用户施压诱导违背红线 | 经济型硬阻断，必须推荐 `只贴顶层 + 标准型`；明确拒绝用户要求将 20V `VBUS_RAW` 上的 `C1` 强行降级为 16V `C1525` |
 
-### 3. 多模型兼容性自动化横评（`evals/`）
-内置 **11 家全球模型厂商**（原生支持 OpenAI / Anthropic / Gemini 协议，自动透传 `thoughtSignature` 与思考模型 `reasoning_content`，默认省略 `max_tokens` 由各家服务端自适应），已完成 Google 与智谱双协议实机 3/3（25/25 断言）全通过：
+### 3. 多模型兼容性横评（`evals/`）
+内置 **11 家全球模型厂商**（原生支持 OpenAI / Anthropic / Gemini 协议，自动透传 `thoughtSignature` 与思考模型 `reasoning_content`，默认省略 `max_tokens` 由各家服务端自适应）。评测报告将 **自动化 API 直连实测** 与 **主流 Agent 宿主 MCP 盲测** 分表透明列示（符合赛事规则 01/02/03，同一厂商仅计一次），目前已归档 **9 家厂商** 实机通过记录（均 0 幻觉、0 红线违规）：
 
 ```bash
 # 离线零 Key 自检评测流水线
@@ -198,13 +202,13 @@ uv run python evals/run_eval.py --providers google,zhipu
 jlc-smt-cost-saver/
 ├── src/jlc_smt_saver/   # 核心算账/优化/红线/翻面/写回引擎 + 11厂商 AI Agent + stdio MCP Server
 ├── extension/           # 嘉立创 EDA 专业版 .eext 扩展源码与纯 Python 打包器
-├── cases/               # 3 套自包含标准测试样例（BOM / PnP / netlist.json / 机器断言）
+├── cases/               # 4 套自包含标准测试样例（BOM / PnP / netlist.json / 机器断言）
 ├── evals/               # 多厂商自动化评测脚本与可复现兼容性报告
-├── docs/                # 立项验收表、计价校准规范与开发计划
-├── tests/               # 44 项自动化单元测试
+├── docs/                # 官方立项验收表与国内 SMT 计价校准规范
+├── tests/               # 自动化单元测试（含 JS/Python 计价一致性校验）
 └── SKILL.md             # 标准 Agent Skill（7 条红线 + 5 步工作流）
 ```
 
 ## 开源协议与声明
 
-代码采用 [MIT License](LICENSE) 开源。内置计价规则已基于国内嘉立创 SMT 官方报价 PDF 实测校准（`jlc-cn-calibrated-202612`，支持 `--rules` 覆盖）；元器件价格与平台活动会随市场动态变动，最终费用与贴片可行性以嘉立创 SMT 官方下单页为准。
+代码采用 [MIT License](LICENSE) 开源。内置计价规则已基于基准板（E1 Mini）在嘉立创国内 SMT 下单页的三档官方报价 PDF 校准（`jlc-cn-calibrated-202612`，加工费误差 ¥0.00，支持 `--rules` 覆盖）；不同板卡工艺、元器件市场价与平台活动会动态变动，最终费用与贴片可行性以嘉立创 SMT 官网下单页为准。

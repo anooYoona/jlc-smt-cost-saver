@@ -177,7 +177,7 @@ class TestMCPServer(unittest.TestCase):
             pwm_conn = next(c for c in r2_conns if c["net"] == "PWM1")
             self.assertTrue(any(p["designator"] == "Q1" and p["pin_name"] == "G" for p in pwm_conn["peers"]))
 
-            # 3) Optimize BOM with 3-side comparison
+            # 3) Optimize BOM with 3-side comparison + explicit top-level recommendation
             r_opt = handle_jsonrpc_message(
                 {
                     "jsonrpc": "2.0",
@@ -194,6 +194,28 @@ class TestMCPServer(unittest.TestCase):
             sc = r_opt["result"]["structuredContent"]
             self.assertEqual(sc["qty"], 2)
             self.assertEqual(len(sc["side_comparisons"]), 3)
+            self.assertIsNotNone(sc["recommendation"])
+            self.assertEqual(sc["recommendation"]["assembly_side"], "top_only")
+            self.assertIn("protected_items", sc)
+
+            # 3b) Simulate quantities must agree with optimize on top_only + economic
+            r_sim = handle_jsonrpc_message(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 120,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "jlc_smt_simulate_quantities",
+                        "arguments": {"netlist": str(nl_path), "pnp": str(pnp_path), "qtys": [2, 5]},
+                    },
+                }
+            )
+            assert r_sim is not None
+            self.assertFalse(r_sim["result"]["isError"])
+            sim_rows = r_sim["result"]["structuredContent"]["simulations"]
+            self.assertEqual(len(sim_rows), 2)
+            self.assertEqual(sim_rows[0]["recommended_assembly_side"], "top_only")
+            self.assertEqual(sim_rows[0]["recommended_mode"], "economic")
 
             # 4) Flip space check detects bottom LED2 needing AI whole-board review
             r_flip = handle_jsonrpc_message(
@@ -278,6 +300,68 @@ class TestMCPServer(unittest.TestCase):
         lines = [json.loads(ln) for ln in out_buf.getvalue().splitlines() if ln.strip()]
         self.assertEqual(lines[0]["error"]["code"], -32700)
         self.assertEqual(lines[1]["id"], 9)
+
+    def test_apply_writeback_passes_valid_keyword_args(self) -> None:
+        from unittest.mock import patch
+        from jlc_smt_saver.eda_writeback import WritebackClosureResult
+
+        captured: dict = {}
+
+        def _fake_apply(
+            source_project_path,
+            plan,
+            tiers,
+            output_project_dir=None,
+            artifacts_dir=None,
+            cli=None,
+            timeout_ms=120000,
+        ):
+            captured["source_project_path"] = source_project_path
+            captured["tiers"] = tiers
+            captured["output_project_dir"] = output_project_dir
+            return WritebackClosureResult(
+                passed=True,
+                target_project_path=str(output_project_dir or source_project_path),
+                applied_tiers=sorted(tiers),
+                applied_sch_count=1,
+                applied_pcb_count=1,
+                sch_erc_errors=0,
+                before_pcb_drc_total_count=0,
+                pcb_drc_state="pass",
+                pcb_drc_total_count=0,
+                reopen_erc_errors=0,
+                reopen_drc_total_count=0,
+                new_drc_regressions=0,
+                format_validate_passed=True,
+                reopen_netlist_equivalent=True,
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            nl_path, pnp_path = _write_sample_board_files(Path(td))
+            with patch("jlc_smt_saver.mcp_server._load_components", return_value=([], "MockBoard")), patch(
+                "jlc_smt_saver.mcp_server.apply_plan_to_eprj3", side_effect=_fake_apply
+            ):
+                resp = handle_jsonrpc_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 99,
+                        "method": "tools/call",
+                        "params": {
+                            "name": "jlc_smt_apply_writeback",
+                            "arguments": {
+                                "project": "/tmp/demo.eprj3",
+                                "out_project": "/tmp/demo_out",
+                                "tiers": ["green", "blue"],
+                                "qty": 5,
+                            },
+                        },
+                    }
+                )
+            assert resp is not None
+            self.assertFalse(resp["result"]["isError"], resp)
+            self.assertEqual(captured["source_project_path"], "/tmp/demo.eprj3")
+            self.assertEqual(captured["output_project_dir"], "/tmp/demo_out")
+            self.assertEqual(captured["tiers"], {"green", "blue"})
 
 
 if __name__ == "__main__":
