@@ -73,7 +73,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "jlc_smt_optimize_bom",
-        "description": "Run the 4-tier (green/yellow/blue/red) SMT cost optimizer with domestic JLC 3-side assembly matrix (top_only / bottom_only / both), calibrated Economic vs Standard breakdown, missing-LCSC Basic auto-binding, and Value/MPN conflict guard.",
+        "description": "Run the 4-tier (green/yellow/blue/red) SMT cost optimizer with domestic JLC 3-side assembly matrix (top_only / bottom_only / both), calibrated Economic vs Standard breakdown, missing-LCSC Basic auto-binding, and Value/MPN conflict guard. Check `pending_ai_investigations` in the response: if conflicts, missing-LCSC parts, or double-sided SMD appear, proactively follow up with `jlc_smt_inspect_topology` and `jlc_smt_check_flip_space` before replying to the user.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -140,7 +140,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "jlc_smt_lookup_basic_parts",
-        "description": "Query verified high-stock JLC Basic/Preferred parts from the built-in 108-part snapshot (prevents fabricated LCSC C-codes).",
+        "description": "Query verified high-stock JLC Basic/Preferred parts from the built-in 117-part snapshot (prevents fabricated LCSC C-codes).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -155,18 +155,37 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "jlc_smt_apply_writeback",
-        "description": "Apply approved optimization tiers (e.g. ['green','yellow','blue']) back into a .eprj3 project (clone recommended via out_project) and verify format validate + cold-reopen netlist equivalence + ERC=0 + DRC zero-regression.",
+        "description": "Safely clone a .eprj3/.eprj2 project into a NEW sibling `_smt_opt` copy (NEVER mutates the original file so rollback is simply deleting the copy!), write back approved tiers (green/yellow/blue) plus optional AI/user-confirmed `manual_bindings` (redline-validated!) and `manual_dnp_designators`, verify format validate + cold-reopen netlist equivalence + zero new ERC/DRC regressions, and export ready-to-upload `BOM_after.csv` + `PnP_after.csv` + `ECO_WRITEBACK_REPORT.md`.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "project": {"type": "string", "description": "Path to .eprj3 project directory or file"},
+                "project": {"type": "string", "description": "Path to source .eprj3 or .eprj2 project (original file is NEVER modified)"},
                 "board_index": {"type": "integer", "description": "Board index (default: 0)"},
-                "out_project": {"type": "string", "description": "Optional destination directory to clone .eprj3 before writeback (preserves original)"},
+                "out_project": {"type": "string", "description": "Optional destination path/folder for the cloned optimized copy (default: auto sibling `<name>_smt_opt.eprj2` or `<folder>_smt_opt/`)"},
                 "artifacts_dir": {"type": "string", "description": "Optional directory to save ECO report and optimized BOM/PnP"},
                 "tiers": {
                     "type": "array",
                     "items": {"type": "string", "enum": ["green", "yellow", "blue"]},
                     "description": "Approved tiers to write back (default: ['green','yellow','blue'])",
+                },
+                "manual_bindings": {
+                    "type": "array",
+                    "description": "Optional user-confirmed manual LCSC bindings (e.g. topology-resolved conflict resistors or chosen LED colors), validated against catalog & safety redlines.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "designators": {"type": "array", "items": {"type": "string"}},
+                            "lcsc_id": {"type": "string"},
+                            "mpn": {"type": "string"},
+                            "reason": {"type": "string"},
+                        },
+                        "required": ["designators", "lcsc_id"],
+                    },
+                },
+                "manual_dnp_designators": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional extra designators confirmed for hand-solder DNP (e.g. ['U3'] for plug-in dev board modules)",
                 },
                 "qty": {"type": "integer", "minimum": 2, "description": "Assembly quantity (>= 2, default: 5)"},
                 "rules": {"type": "string", "description": "Optional custom rules JSON path"},
@@ -342,6 +361,43 @@ def dispatch_mcp_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             }
             for a in plan.protected_actions()
         ]
+        payload["quote_semantics_note"] = (
+            "报价口径说明（严禁重复扣减）：side_comparisons 中 "
+            "before_total = 仅切换贴片面、原样保留全部直插插件与器件的总价；"
+            "after_safe_total = 已应用绿灯+蓝灯（直插插件改手焊 DNP 的省钱已计入此价，切勿再重复扣减插件费）；"
+            "after_full_total = 已应用绿灯+黄灯+蓝灯的总价。"
+            "单面与双面的工程费/钢网费请以对应行的 before_setup_fee / before_stencil_fee 为准。"
+        )
+        topo_targets: List[str] = []
+        for a in plan.actions_by_tier("red"):
+            joined_reasons = " ".join(a.reasons)
+            if (
+                "参数冲突" in joined_reasons
+                or "缺失" in joined_reasons
+                or not a.original_lcsc
+            ):
+                for d in a.designators:
+                    if d not in topo_targets:
+                        topo_targets.append(d)
+        is_double_sided = (
+            plan.baseline_standard.smd_top_count > 0
+            and plan.baseline_standard.smd_bottom_count > 0
+        )
+        if topo_targets or is_double_sided:
+            steps: List[str] = []
+            if topo_targets:
+                steps.append(
+                    f"请主动调用 jlc_smt_inspect_topology(designators={topo_targets}) 追踪 2-hop 网表拓扑，给出有电路依据的选型/手焊结论，不要直接把参数冲突或模组缺编甩回给用户"
+                )
+            if is_double_sided:
+                steps.append(
+                    "检测到双面贴片，请主动调用 jlc_smt_check_flip_space 评估背面器件正面空位，并结合整板用途判断背面件该翻面还是保留原布局走只贴顶层+手焊"
+                )
+            payload["pending_ai_investigations"] = {
+                "topology_designators": topo_targets,
+                "needs_flip_check": is_double_sided,
+                "guidance": "；".join(steps) + "。",
+            }
         return payload
 
     if name == "jlc_smt_inspect_topology":
@@ -440,6 +496,11 @@ def dispatch_mcp_tool(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
             tiers=tiers,
             output_project_dir=args.get("out_project"),
             artifacts_dir=args.get("artifacts_dir"),
+            manual_bindings=args.get("manual_bindings"),
+            manual_dnp_designators=args.get("manual_dnp_designators"),
+            components=comps,
+            catalog=catalog,
+            allow_in_place=False,
         )
         return asdict(res)
 

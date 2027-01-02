@@ -410,6 +410,35 @@ class TestFourTierOptimizer(unittest.TestCase):
         self.assertEqual(len(reds), 1)
         self.assertTrue(any("极性相反" in r for r in reds[0].reasons))
 
+    def test_standard_mode_missing_lcsc_passive_bind_basic(self) -> None:
+        """Regression test: Standard-only board (0.40mm QFN) + NO_LCSC passive must bind cleanly without AttributeError."""
+        cat = PartCatalog.load_default()
+        qfn = ComponentRecord(
+            designator="U2",
+            lcsc_id="C2040",
+            mpn="RP2040",
+            footprint="QFN-56_L7.0-W7.0-P0.40-BL-EP",
+            mount_type="smd",
+            part_class="extended",
+            pin_count=56,
+            pin_nets={"1": "+3V3", "2": "GND"},
+        )
+        cap_missing = ComponentRecord(
+            designator="C1",
+            lcsc_id="",
+            value="100nF",
+            footprint="C0603",
+            mount_type="smd",
+            part_class="unknown",
+            pin_nets={"1": "+3V3", "2": "GND"},
+        )
+        plan = build_optimization_plan([qfn, cap_missing], qty=5, catalog=cat)
+        self.assertEqual(plan.baseline_best_mode, "standard")
+        yellows = plan.actions_by_tier("yellow")
+        self.assertEqual(len(yellows), 1)
+        self.assertEqual(yellows[0].target_lcsc, "C14663")
+        self.assertTrue(any("标准型按总料种收" in r for r in yellows[0].reasons))
+
 
 if __name__ == "__main__":
     unittest.main()

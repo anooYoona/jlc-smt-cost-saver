@@ -197,6 +197,18 @@ class TestMCPServer(unittest.TestCase):
             self.assertIsNotNone(sc["recommendation"])
             self.assertEqual(sc["recommendation"]["assembly_side"], "top_only")
             self.assertIn("protected_items", sc)
+            self.assertIn("quote_semantics_note", sc)
+            self.assertIn("DNP", sc["quote_semantics_note"])
+            inv = sc.get("pending_ai_investigations") or {}
+            self.assertTrue(inv.get("needs_flip_check"))
+            self.assertIn("R2", inv.get("topology_designators") or [])
+            self.assertIn("LED2", inv.get("topology_designators") or [])
+            by_side = {row["assembly_side"]: row for row in sc["side_comparisons"]}
+            self.assertEqual(by_side["both"]["before_setup_fee"], 300.0)
+            self.assertEqual(by_side["both"]["before_stencil_fee"], 100.0)
+            self.assertEqual(by_side["top_only"]["before_setup_fee"], 50.0)
+            self.assertEqual(by_side["top_only"]["before_stencil_fee"], 0.0)
+            self.assertIn("after_safe_includes_plugin_dnp", by_side["top_only"])
 
             # 3b) Simulate quantities must agree with optimize on top_only + economic
             r_sim = handle_jsonrpc_message(
@@ -315,10 +327,18 @@ class TestMCPServer(unittest.TestCase):
             artifacts_dir=None,
             cli=None,
             timeout_ms=120000,
+            manual_bindings=None,
+            manual_dnp_designators=None,
+            components=None,
+            catalog=None,
+            allow_in_place=False,
         ):
             captured["source_project_path"] = source_project_path
             captured["tiers"] = tiers
             captured["output_project_dir"] = output_project_dir
+            captured["manual_bindings"] = manual_bindings
+            captured["manual_dnp_designators"] = manual_dnp_designators
+            captured["allow_in_place"] = allow_in_place
             return WritebackClosureResult(
                 passed=True,
                 target_project_path=str(output_project_dir or source_project_path),
@@ -352,6 +372,8 @@ class TestMCPServer(unittest.TestCase):
                                 "project": "/tmp/demo.eprj3",
                                 "out_project": "/tmp/demo_out",
                                 "tiers": ["green", "blue"],
+                                "manual_bindings": [{"designators": ["R2"], "lcsc_id": "C25804"}],
+                                "manual_dnp_designators": ["U3"],
                                 "qty": 5,
                             },
                         },
@@ -362,6 +384,9 @@ class TestMCPServer(unittest.TestCase):
             self.assertEqual(captured["source_project_path"], "/tmp/demo.eprj3")
             self.assertEqual(captured["output_project_dir"], "/tmp/demo_out")
             self.assertEqual(captured["tiers"], {"green", "blue"})
+            self.assertEqual(captured["manual_bindings"], [{"designators": ["R2"], "lcsc_id": "C25804"}])
+            self.assertEqual(captured["manual_dnp_designators"], ["U3"])
+            self.assertFalse(captured["allow_in_place"])
 
 
 if __name__ == "__main__":

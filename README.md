@@ -118,7 +118,7 @@ uv run jlc-smt-saver mcp --print-config
    python3 extension/build_eext.py
    # 产物路径：extension/build/dist/jlc-smt-cost-saver_v0.2.0.eext
    ```
-2. 打开嘉立创 EDA 专业版 → **高级 → 扩展管理器 → 导入**（V2 为 **设置 → 扩展 → 扩展管理器**），选中 `.eext` 并启用（如需联网查实时库存或调云端 AI，勾选 **允许外部交互**）。
+2. 打开嘉立创 EDA 专业版 → **高级 → 扩展管理器 → 导入**（V2 为 **设置 → 扩展 → 扩展管理器**），选中 `.eext` 并启用（**桌面客户端**默认开箱即可一键「联网实时查库」与云端 AI；**浏览器网页版**受 Chrome 跨域 CORS 限制无法直连 `jlcpcb.com`，但离线扫描、117 颗基础库快照、免 Key 复制 AI 诊断包与双端写回均可正常使用）。
 3. 打开任意原理图或 PCB，点击顶部菜单 **SMT 省钱助手 → 一键体检与省钱面板...** 即可扫描比价、排雷选型并一键写回画布。
    *免装预览：直接用浏览器打开 `extension/iframe/panel.html` 点「加载演示板」即可体验。*
 
@@ -148,7 +148,8 @@ uv run jlc-smt-saver apply --project /path/to/MyBoard.eprj3 --out-project ./MyBo
 
 > **EDA 运行模式与联网说明**：
 > - `LCEDA-Pro` 本地无头 CLI（`--project` / `apply` / `format validate`）适用于**半离线（`HALF_OFFLINE`，推荐）**与**纯离线（`OFFLINE`）**模式；**在线模式（`ONLINE`）**工程托管在云端，请直接使用方式二的 **`.eext` 扩展面板**（或导出本地 `.eprj3` 后运行 CLI）。
-> - 默认完全离线运行（使用内置 `117` 颗经嘉立创接口核验的常用基础库与测试基准料号快照）；传入 `--online` 时会调用公开的 `jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList` 接口刷新实时库存与参考单价，并缓存在 `.cache/smt_live_cache.json`，若断网、超时或接口受限会自动无感回退至本地快照。
+> - 默认完全离线运行（使用内置 `117` 颗经嘉立创接口核验的常用基础库与测试基准料号快照）；传入 `--online`（或在 `.eext` 面板点「联网实时查库」）时会调用嘉立创免登录公开接口 `jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList` 刷新实时库存与参考单价，并缓存在 `.cache/smt_live_cache.json`，断网或受限时自动无感回退至本地快照。
+> - **加工费 vs 元器件料价精度说明**：**SMT 加工费**（工程费、钢网费、换料费、焊点/插件费）已按国内 `jlc-smt.com` 实测校准至 **¥0.00 误差**；由于国内立创商城无免登录公开价格 API，联网拉取的**元器件参考单价**采用公开海外接口美元价按参考汇率折算，且未计入官网备料抛料损耗余量，因此元器件料费与国内结算页通常存在约 **1%–5%** 渠道价差（最终费用以嘉立创国内下单页为准）。
 
 ---
 

@@ -39,18 +39,27 @@ Your mission is to slash real-world JLC SMT assembly cost (engineering fee, sten
 
 1. **Collect Constraints & Baseline**:
    - Confirm target quantity (`qty`, minimum `2`, default `5`), process preference (`economic` vs `auto`), and whether through-hole/bulky parts may be moved to hand-solder (`DNP`).
-   - Call `jlc_smt_optimize_bom` (or run `uv run jlc-smt-saver optimize --project <eprj3> --qty <qty>`).
-   - For any `Value/MPN` conflict or missing-LCSC part, call `jlc_smt_inspect_topology` to inspect its 2-hop netlist neighborhood before selecting a Basic Part via `jlc_smt_lookup_basic_parts`.
+   - Call `jlc_smt_optimize_bom` (for real `.eprj3/.eprj2` projects, pass `online: true` to refresh live JLCPCB stock & prices with automatic offline fallback; or run `uv run jlc-smt-saver optimize --project <eprj3> --qty <qty> --online`).
+   - **Proactive Deep-Dive (MANDATORY — Never Push Unresolved Conflicts Back to the User!)**: Even if the user only asked a casual question like *"帮我算一下 SMT 价格"*, inspect `pending_ai_investigations` in `jlc_smt_optimize_bom`'s output:
+     - Whenever **any `Value/MPN` conflict** (e.g., `10K` vs `47Ω`), **missing-color LED**, or **missing-LCSC module/IC** (e.g., `ESP32S3-SuperMini`) is flagged, **proactively call `jlc_smt_inspect_topology`** (plus `jlc_smt_lookup_basic_parts` when selecting a Basic Part) in the same turn and present an evidence-backed circuit conclusion (e.g., gate pulldown / voltage divider → `10K C25804`; plug-in dev board module → recommend hand-solder DNP).
+     - Whenever **double-sided SMD** is detected (`smd_top > 0` and `smd_bottom > 0`), **proactively call `jlc_smt_check_flip_space`** to inspect top-side clearance and combine it with whole-board function context before recommending whether to flip or keep bottom placement (`只贴顶层` + hand-solder).
+     - While inspecting the netlist, also flag any obvious schematic/power risk (e.g., two 3.3V regulators tied together) as a helpful engineering advisory.
 2. **Diagnose Process Eligibility & Cost Drivers**:
    - Report current estimated total cost under `Economic` vs `Standard`, highlighting every blocker (`DOUBLE_SIDE`, `0201`, `STOCK_ZERO`, `MISSING_LCSC`) and top feeder-fee drivers.
-   - If the user asks about batch scaling, run `simulate --qtys 5,20,50,100` to show where the cost-optimal strategy flips.
+   - **Proactive Quantity Scaling Table**: Do NOT stall to ask the user for board quantity first — default detailed breakdown to `qty=5` (unless the user specified another quantity) AND automatically call `jlc_smt_simulate_quantities(qtys=[2, 5, 20, 50, 100])` to attach a compact multi-quantity unit-cost & crossover table in the same reply!
 3. **Classify Every Candidate into 4 Tiers**:
    - **🟢 Green (Safe Auto-Replace)**: Same-footprint passive with `>=` voltage rating, `<=` tolerance, `>=` dielectric stability, high-stock Basic Part.
    - **🟡 Yellow (Context-Verified, User Confirm)**: Active part or safe derating after topology + pinout check.
    - **🔵 Blue (Hand-Solder / DNP Trim)**: Through-hole (`Plugin`) connectors/headers/encoders or low-value exotic SMD parts whose ¥20 feeder fee outweighs manual soldering effort (verify no fine pitch / exposed thermal pad).
    - **🔴 Red (Blocked / Protected)**: Any candidate violating Redlines 1–3, or missing/discontinued components requiring manual engineering review.
-4. **Apply Confirmed Changes & Run EDA Closure**:
-   - Write back approved changes to local `.eprj3` projects via `LCEDA-Pro` CLI headless sessions under `HALF_OFFLINE` (recommended: local project + online LCSC library) or `OFFLINE` mode (always protect originals via cloned output dir and clean up sessions with `--destroy`). For `ONLINE` cloud projects, use the in-editor `.eext` extension panel (supports `ONLINE` / `HALF_OFFLINE` / `OFFLINE`) or export to a local `.eprj3` first.
-   - Run `format validate`, netlist diff, ERC, and DRC; export updated BOM, PnP, and ECO summary.
-5. **Report Quantified Savings**:
-   - Present a crisp Before vs. After comparison table (Engineering + Stencil + Extended Feeder Fees + Components + Solder Joints) plus exact ECO diff list, noting that final pricing is subject to the official JLC SMT checkout page.
+4. **Offer a Simple Numbered Confirmation Menu, Then Apply to Cloned Copy (Zero-Risk Rollback)**:
+   - **Conversational UX Rule (NEVER ask the user to type tool names, JSON, or technical tier parameters!)**: At the end of every diagnostic/quote reply, present a crisp **2–3 option numbered choice menu** (e.g., `1. 【推荐全套】...` / `2. 【保守版】...` / `3. 【自定义调整】...`), clearly telling the user: *"直接回复数字（如 `1`）或说「按推荐执行」，我会自动克隆新建 `_smt_opt` 副本并完成写回校验（原文件零修改，删副本即 100% 回退）"*.
+   - Once the user replies with a simple choice (e.g., `"1"` or `"按推荐执行，LED 用红色"`), translate their choice into `jlc_smt_apply_writeback` (`tiers` + user-confirmed `manual_bindings` + `manual_dnp_designators` — all redline-checked!). **By default it ALWAYS clones a new sibling `<name>_smt_opt.eprj2` / `<folder>_smt_opt` copy and NEVER mutates the original file.** For `ONLINE` cloud projects, use the in-editor `.eext` extension panel or export to a local `.eprj3` first.
+   - Run `format validate`, cold-reopen netlist equivalence, and zero-new ERC/DRC regression checks; report the exact cloned project path + exported `BOM_after.csv`, `PnP_after.csv`, and `ECO_WRITEBACK_REPORT.md` so the user can directly open the clone in JLCEDA Pro and upload to JLC SMT checkout.
+5. **Report Quantified Savings (Exact Breakdown — Never Double-Count!)**:
+   - Present a crisp Before vs. After comparison table using exact tool numbers (Engineering + Stencil + Feeder Fees + Components + Solder Joints) plus exact ECO diff list, noting that final pricing is subject to the official JLC SMT checkout page.
+   - **Quote Semantics Discipline**: In `side_comparisons`, strictly distinguish:
+     - `before_total`: switching assembly side ONLY (all through-hole plugins & original parts **still included**);
+     - `after_safe_total`: Green + **Blue plugin hand-solder DNP ALREADY applied** (NEVER list Blue plugin savings again as an extra deduction on top of `after_safe_total`!);
+     - `after_full_total`: Green + Yellow + Blue applied.
+   - Always cite each side's own `before_setup_fee` and `before_stencil_fee` (e.g., Standard single-side is ¥150 + ¥50; Standard double-side is ¥300 + ¥100 — never mix them across rows).

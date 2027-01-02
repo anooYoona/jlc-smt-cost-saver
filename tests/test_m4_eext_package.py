@@ -79,7 +79,8 @@ class TestM4EextPackage(unittest.TestCase):
                 self.assertIn("exportOptimizedBomCsv", html)
                 self.assertIn("window.JLC_SMT_RULES", html)
                 self.assertIn("window.JLC_SMT_SNAPSHOT", html)
-                self.assertIn("aiSessionOnly", html)
+                self.assertIn('id="aiRememberKey" type="checkbox"', html)
+                self.assertNotIn('id="aiRememberKey" type="checkbox" checked', html)
                 self.assertNotIn("https://cdn.", html)
 
     @unittest.skipUnless(JSC_BIN.exists(), "macOS JavaScriptCore (jsc) not available on this host")

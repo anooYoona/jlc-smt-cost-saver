@@ -117,7 +117,14 @@
   }
   .banner.show { display: block; }
   .banner.ok { border-left-color: var(--green-text); background: #f4fbf8; color: #065f46; }
-  .banner.err { border-left-color: var(--red-text); background: #fff5f6; color: #9f1239; }
+  .banner.err { border-left-color: var(--red-text); background: #fff1f2; border-color: var(--red-bd); color: #9f1239; font-weight: 600; }
+  button.secondary.need-live {
+    border-color: var(--red-text);
+    background: #fff1f2;
+    color: var(--red-text);
+    font-weight: 600;
+  }
+  button.secondary.need-live:hover { background: #ffe4e6; }
 
   /* Qty Combo Input (>= 2 PCS + Quick Presets) */
   .qty-combo {
@@ -266,8 +273,9 @@
     color: var(--text-sub);
     font-variant-numeric: tabular-nums;
   }
-  .side-line { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
-  .side-line .tag { color: var(--muted); }
+  .side-line { display: flex; justify-content: space-between; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; }
+  .side-line .tag { color: var(--muted); flex-shrink: 0; }
+  .side-line > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
   .side-line .blocked { color: var(--red-text); }
   .side-foot {
     margin-top: 4px;
@@ -430,9 +438,9 @@
     color: var(--muted);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    line-height: 1.4;
+    word-break: break-word;
   }
   .verdict-sub strong { color: var(--text-sub); font-weight: 600; }
 
@@ -516,6 +524,9 @@
   .kv-v.changed { color: var(--green-text); font-weight: 600; }
   .kv-v.warn { color: var(--yellow-text); font-weight: 600; }
   .kv-v.danger { color: var(--red-text); font-weight: 600; }
+  .kv-row.wrap { align-items: flex-start; }
+  .kv-row.wrap .kv-k { flex-shrink: 0; overflow: visible; text-overflow: clip; }
+  .kv-row.wrap .kv-v { white-space: normal; word-break: break-word; text-align: right; flex: 1; min-width: 0; line-height: 1.35; }
 
   /* Flat Underline Tabs */
   .tabs-bar {
@@ -763,6 +774,72 @@
     gap: 8px;
     flex-wrap: wrap;
   }
+  .ai-progress-wrap {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    background: var(--surface-sub);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 7px 9px;
+  }
+  .ai-progress-wrap.show { display: flex; }
+  .ai-steps {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11px;
+  }
+  .ai-step {
+    padding: 1px 6px;
+    border-radius: 2px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .ai-step.active { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+  .ai-step.done { border-color: var(--green-bd); background: var(--green-bg); color: var(--green-text); font-weight: 600; }
+  .ai-step.err { border-color: var(--red-bd); background: var(--red-bg); color: var(--red-text); font-weight: 600; }
+  .ai-bar-track {
+    position: relative;
+    height: 4px;
+    background: #dbe4ef;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .ai-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--brand);
+    transition: width 0.2s ease;
+  }
+  .ai-bar-fill.done { width: 100% !important; background: var(--green-text); }
+  .ai-bar-fill.err { width: 100% !important; background: var(--red-text); }
+  .ai-bar-fill.indeterminate {
+    position: absolute;
+    width: 34% !important;
+    animation: aiIndet 1.25s infinite ease-in-out;
+  }
+  @keyframes aiIndet {
+    0% { left: -34%; }
+    100% { left: 100%; }
+  }
+  .ai-progress-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-sub);
+  }
+  .ai-progress-timer {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
   .ai-result {
     background: var(--surface-sub);
     border: 1px solid var(--border);
@@ -852,7 +929,7 @@
         </select>
       </div>
       <button id="scanBtn" class="primary">扫描当前工程</button>
-      <button id="liveBtn" class="secondary" title="联网查询立创 SMT 实时单价、库存与全量基础库（需在扩展管理器勾选“允许外部交互”）">联网实时查库</button>
+      <button id="liveBtn" class="secondary" title="联网查询立创 SMT 实时单价、库存与全量基础库（桌面客户端可直接联网；浏览器网页版受 CORS 跨域限制）">联网实时查库</button>
       <button id="aiBtn" class="secondary" title="调用大模型结合局部网表拓扑研判参数冲突、缺 C 编选型与背面翻面（内置 11 家厂商预设，免 Key 亦可复制诊断包）">AI 电路研判</button>
       <button id="demoBtn" style="display:none;">加载演示板</button>
     </div>
@@ -1013,7 +1090,7 @@
     <div class="disclaimer">内置 <span id="snapCnt">0</span> 颗离线实库快照（支持联网查库与 11 家 AI 电路研判）· 预估价仅供参考，最终结算以官网为准。</div>
     <div class="controls">
       <button id="exportBomBtn" class="secondary" disabled>导出官网对账 BOM</button>
-      <button id="applyBtn" class="primary" disabled>应用勾选方案到当前工程</button>
+      <button id="applyBtn" class="primary" disabled title="同步更新当前工程原理图与 PCB 的立创料号与贴片属性（不改动连线与走线）">同步写回原理图与 PCB</button>
     </div>
   </div>
 </div>
@@ -1057,8 +1134,8 @@
         <label>API Key（默认仅存本次会话内存，不写入硬盘）</label>
         <input id="aiKey" type="password" placeholder="留空也可点击下方「复制 AI 诊断包」免 Key 使用" />
         <label style="display:flex;align-items:center;gap:5px;margin-top:4px;font-weight:400;color:var(--muted);cursor:pointer;">
-          <input id="aiSessionOnly" type="checkbox" checked style="width:auto;height:auto;" />
-          <span>仅本次会话使用（不写入本机 localStorage；取消勾选会以明文缓存在本机，请勿在公共电脑使用）</span>
+          <input id="aiRememberKey" type="checkbox" style="width:auto;height:auto;" />
+          <span>记住 API Key 到本机（默认不保存；勾选后以明文缓存，公共电脑请勿勾选）</span>
         </label>
       </div>
       <div class="ai-field">
@@ -1068,7 +1145,23 @@
     </div>
     <div class="ai-actions-row">
       <button id="copyAiPromptBtn">复制 AI 诊断包（免 Key）</button>
-      <button id="runAiBtn" class="primary">开始 AI 电路研判</button>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button id="cancelAiBtn" style="display:none;">取消研判</button>
+        <button id="runAiBtn" class="primary">开始 AI 电路研判</button>
+      </div>
+    </div>
+    <div id="aiProgressWrap" class="ai-progress-wrap">
+      <div class="ai-steps">
+        <span class="ai-step" id="aiStep1">① 同步料价</span>
+        <span class="ai-step" id="aiStep2">② 发送请求</span>
+        <span class="ai-step" id="aiStep3">③ 模型推理</span>
+        <span class="ai-step" id="aiStep4">④ 白名单审计</span>
+      </div>
+      <div class="ai-bar-track"><div class="ai-bar-fill" id="aiBarFill"></div></div>
+      <div class="ai-progress-meta">
+        <span id="aiProgressDetail">准备就绪</span>
+        <span id="aiProgressTimer" class="ai-progress-timer">0.0s</span>
+      </div>
     </div>
     <div id="aiResultBox" class="ai-result">就绪：将自动提取当前工程中参数冲突/缺 C 编与背面贴片器件的局部网表连接关系，由大模型基于电路原理给出选型建议；所有推荐 C 编均须通过实库候选白名单审计。</div>
     <textarea id="aiPromptPreview" class="ai-prompt-box" readonly></textarea>
@@ -1169,6 +1262,7 @@
   let protectedExpanded = false;
   let currentFilter = 'actionable';
   let currentBoardTitle = '当前工程';
+  let liveQueriedMissIds = new Set();
 
   function getCurrentQty() {
     const raw = parseInt(document.getElementById('qtyInput').value, 10);
@@ -1396,6 +1490,8 @@
     }
 
     let basicTypes = 0, extTypes = 0, pluginTypes = 0, feederFee = 0, compCost = 0;
+    let unpricedTypes = 0, unpricedWithLcsc = 0, unpricedDomesticOnly = 0, unpricedNoLcsc = 0;
+    const unpricedDes = [], unpricedLcscDes = [], unpricedDomesticDes = [], unpricedNoLcscDes = [];
     for (const grp of groups.values()) {
       const r = grp[0];
       if (r.mountType === 'plugin') pluginTypes++;
@@ -1411,6 +1507,21 @@
       }
       if (typeof r.unitPriceCny === 'number') {
         compCost += r.unitPriceCny * grp.length * qty;
+      } else {
+        unpricedTypes++;
+        if (unpricedDes.length < 6) unpricedDes.push(r.designator);
+        if (r.lcsc) {
+          if (liveQueriedMissIds.has(r.lcsc)) {
+            unpricedDomesticOnly++;
+            if (unpricedDomesticDes.length < 6) unpricedDomesticDes.push(r.designator + '(' + r.lcsc + ')');
+          } else {
+            unpricedWithLcsc++;
+            if (unpricedLcscDes.length < 6) unpricedLcscDes.push(r.designator + '(' + r.lcsc + ')');
+          }
+        } else {
+          unpricedNoLcsc++;
+          if (unpricedNoLcscDes.length < 6) unpricedNoLcscDes.push(r.designator);
+        }
       }
     }
 
@@ -1427,7 +1538,9 @@
       mode, eligible: blockers.length === 0, blockers,
       setupFee, stencilFee, feederFee, packagingFee, jointFee: +jointFee.toFixed(2),
       processingFee, compCost: +compCost.toFixed(2), total,
-      basicTypes, extTypes, pluginTypes, topSmd, botSmd, otherSideManual, otherSideManualDesignators
+      basicTypes, extTypes, pluginTypes, topSmd, botSmd, otherSideManual, otherSideManualDesignators,
+      unpricedTypes, unpricedWithLcsc, unpricedDomesticOnly, unpricedNoLcsc,
+      unpricedDes, unpricedLcscDes, unpricedDomesticDes, unpricedNoLcscDes
     };
   }
 
@@ -1831,8 +1944,17 @@
     });
   }
 
-  function kvRowHtml(label, valHtml, cls) {
-    return '<div class="kv-row"><span class="kv-k">' + escapeHtml(label) + '</span><span class="kv-v' + (cls ? (' ' + cls) : '') + '">' + valHtml + '</span></div>';
+  function kvRowHtml(label, valHtml, cls, wrap) {
+    return '<div class="kv-row' + (wrap ? ' wrap' : '') + '"><span class="kv-k">' + escapeHtml(label) + '</span><span class="kv-v' + (cls ? (' ' + cls) : '') + '">' + valHtml + '</span></div>';
+  }
+
+  function compactBlockerText(blockers) {
+    return (blockers || []).map(b => {
+      if (b.includes('双面')) return '双面';
+      if (b.includes('细间距')) return '细间距';
+      if (b.includes('0201') || b.includes('01005')) return '0201';
+      return b;
+    }).join('·');
   }
 
   function fmtCnyCompact(v) {
@@ -1851,6 +1973,34 @@
       fmtCnyCompact(beforeVal) + '→' + fmtCnyCompact(afterVal) + ' (' + sign + ')',
       diff > 0 ? 'changed' : 'warn'
     );
+  }
+
+  function fmtCompCostRow(label, beforeVal, afterVal, bd) {
+    const withLcsc = bd.unpricedWithLcsc || 0;
+    const domOnly = bd.unpricedDomesticOnly || 0;
+    const noLcsc = bd.unpricedNoLcsc || 0;
+    if (withLcsc > 0) {
+      const tip = '有 C 编但缺离线单价（暂按 ¥0 计）：' + (bd.unpricedLcscDes || []).join(', ') +
+        (noLcsc > 0 ? ('；另有 ' + noLcsc + ' 种未绑 C 编（' + (bd.unpricedNoLcscDes || []).join(', ') + '）') : '') +
+        '。请点上方「联网实时查库」补全料价。';
+      const valHtml = '<span title="' + escapeHtml(tip) + '">' + fmtCnyCompact(afterVal) + ' (⚠ 缺 ' + withLcsc + ' 种料价·点联网查库)</span>';
+      return kvRowHtml(label, valHtml, 'danger', true);
+    }
+    if (noLcsc > 0 || domOnly > 0) {
+      const bits = [];
+      const tipBits = [];
+      if (noLcsc > 0) {
+        bits.push('含 ' + noLcsc + ' 种未绑C编');
+        tipBits.push('尚未绑定 C 编（暂按 ¥0 计）：' + (bd.unpricedNoLcscDes || []).join(', '));
+      }
+      if (domOnly > 0) {
+        bits.push(domOnly + ' 种国内专属料以官网价为准');
+        tipBits.push('海外公开接口未收录的国内专属料号：' + (bd.unpricedDomesticDes || []).join(', ') + '（最终单价以嘉立创国内结算页为准）');
+      }
+      const valHtml = '<span title="' + escapeHtml(tipBits.join('；')) + '">' + fmtCnyCompact(afterVal) + ' (' + bits.join('，') + ')</span>';
+      return kvRowHtml(label, valHtml, 'warn', true);
+    }
+    return fmtDeltaRow(label, beforeVal, afterVal);
   }
 
   function renderAll() {
@@ -1896,10 +2046,12 @@
       if (aSide.econ.eligible) {
         const bTxt = bSide.econ.eligible ? ('¥' + bSide.econ.total.toFixed(2)) : '不可用';
         ecoEl.className = '';
+        ecoEl.title = '';
         ecoEl.textContent = bTxt + ' → ¥' + aSide.econ.total.toFixed(2) + (aSide.best.mode === 'economic' ? ' [更省]' : '');
       } else {
         ecoEl.className = 'blocked';
-        ecoEl.textContent = '不可用（' + aSide.econ.blockers.join('、') + '）';
+        ecoEl.title = '经济型不可用：' + aSide.econ.blockers.join('；');
+        ecoEl.textContent = '不可用（' + compactBlockerText(aSide.econ.blockers) + '）';
       }
 
       document.getElementById(stdId).textContent =
@@ -1933,7 +2085,7 @@
         kvRowHtml('工程 / 钢网', '¥' + after.econ.setupFee + ' + ¥0 (免钢网)', ''),
         fmtDeltaRow('换料 (扩' + base.econ.extTypes + '→' + after.econ.extTypes + ')', base.econ.feederFee, after.econ.feederFee),
         fmtDeltaRow('焊盘 / 插件', base.econ.jointFee, after.econ.jointFee),
-        fmtDeltaRow('元器件 (基' + base.econ.basicTypes + '→' + after.econ.basicTypes + ')', base.econ.compCost, after.econ.compCost)
+        fmtCompCostRow('元器件 (基' + base.econ.basicTypes + '→' + after.econ.basicTypes + ')', base.econ.compCost, after.econ.compCost, after.econ)
       ].join('');
     } else {
       chipEco.className = 'rec-chip warn';
@@ -1943,11 +2095,24 @@
       document.getElementById('ecoAfterVal').textContent = '经济型不可用';
       document.getElementById('ecoAfterVal').className = 'after muted';
       document.getElementById('ecoDelta').textContent = '';
+      const topRef = bestCost(afterComps, qty, 'top_only');
+      const hasDoubleBlocker = after.econ.blockers.some(b => b.includes('双面'));
+      let unlockTip = '含细间距/0201，走右侧「标准型」即可';
+      let unlockCls = '';
+      if (hasDoubleBlocker && activeSide === 'both') {
+        if (topRef.econ.eligible) {
+          unlockTip = '点上方「只贴顶层」可解锁经济型';
+          unlockCls = 'changed';
+        } else if (after.best.total - topRef.best.total > 1) {
+          unlockTip = '点上方「只贴顶层」标准型立省 ¥' + (after.best.total - topRef.best.total).toFixed(0);
+          unlockCls = 'changed';
+        }
+      }
       document.getElementById('ecoRows').innerHTML = [
-        kvRowHtml('阻断原因', escapeHtml(after.econ.blockers.join('、')), 'danger'),
+        kvRowHtml('阻断原因', escapeHtml(after.econ.blockers.join('；')), 'danger', true),
         kvRowHtml('工程 / 钢网', '¥50 + ¥0（限单面贴片）', ''),
         kvRowHtml('基础 / 扩展换料', '基础 ¥0 / 扩展 ¥20', ''),
-        kvRowHtml('解锁建议', '点上方「只贴顶层」可立省百元', 'changed')
+        kvRowHtml('工艺建议', unlockTip, unlockCls, true)
       ].join('');
     }
 
@@ -1967,7 +2132,7 @@
       kvRowHtml('工/钢/包装', '¥' + after.std.setupFee + '+¥' + after.std.stencilFee + '+¥' + after.std.packagingFee.toFixed(2), ''),
       fmtDeltaRow('换料 (' + bTypes + '→' + aTypes + '种)', base.std.feederFee, after.std.feederFee),
       fmtDeltaRow('焊盘 / 插件', base.std.jointFee, after.std.jointFee),
-      fmtDeltaRow('元器件费', base.std.compCost, after.std.compCost)
+      fmtCompCostRow('元器件费', base.std.compCost, after.std.compCost, after.std)
     ].join('');
 
     // Right Prominent Final Conclusion Card (Hero = Final Optimal Total + Bold Saving Badge)
@@ -2000,9 +2165,39 @@
       badgeEl.className = 'verdict-save-badge neutral';
       badgeEl.textContent = '已达当前最优';
     }
-    document.getElementById('kpiBaseline').innerHTML =
+    const kpiBaseEl = document.getElementById('kpiBaseline');
+    const bestWithLcsc = after.best.unpricedWithLcsc || 0;
+    const bestDomOnly = after.best.unpricedDomesticOnly || 0;
+    const bestNoLcsc = after.best.unpricedNoLcsc || 0;
+    let missingHtml = '';
+    let missingTitle = '';
+    if (bestWithLcsc > 0) {
+      missingHtml = ' · <span style="color:var(--red-text);font-weight:700;">⚠ 缺 ' + bestWithLcsc + ' 种料价（点联网查库）</span>';
+      missingTitle = '缺离线单价（暂按 ¥0 计）：' + (after.best.unpricedLcscDes || []).join(', ') +
+        (bestNoLcsc > 0 ? ('；另有 ' + bestNoLcsc + ' 种未绑 C 编：' + (after.best.unpricedNoLcscDes || []).join(', ')) : '');
+    } else if (bestNoLcsc > 0 || bestDomOnly > 0) {
+      const parts = [];
+      const titles = [];
+      if (bestNoLcsc > 0) {
+        parts.push('含 ' + bestNoLcsc + ' 种未绑 C 编（勾选待确认补全）');
+        titles.push('尚未绑定 C 编号（暂按 ¥0 计）：' + (after.best.unpricedNoLcscDes || []).join(', '));
+      }
+      if (bestDomOnly > 0) {
+        parts.push(bestDomOnly + ' 种国内专属料以官网价为准');
+        titles.push('海外公开接口未收录的国内专属料号：' + (after.best.unpricedDomesticDes || []).join(', ') + '（最终价格以嘉立创国内下单页为准）');
+      }
+      missingHtml = ' · <span style="color:var(--yellow-text);font-weight:600;">' + parts.join(' · ') + '</span>';
+      missingTitle = titles.join('；');
+    }
+    kpiBaseEl.innerHTML =
       '原最优：<strong>' + bModeLabel + ' ¥' + base.best.total.toFixed(2) + '</strong>' +
-      (resolvedHazards.length > 0 ? (' · 含排雷选定 ' + resolvedHazards.length + ' 组') : '');
+      (resolvedHazards.length > 0 ? (' · 含排雷选定 ' + resolvedHazards.length + ' 组') : '') +
+      missingHtml;
+    kpiBaseEl.title = missingTitle || kpiBaseEl.textContent;
+    const liveBtnEl = document.getElementById('liveBtn');
+    if (liveBtnEl) {
+      liveBtnEl.classList.toggle('need-live', bestWithLcsc > 0);
+    }
 
     const totalSwapChecked = swapChecked.length + resolvedHazards.length;
     const totalSwapAll = swapActs.length + resolvedHazards.length;
@@ -2033,10 +2228,11 @@
     hzCntEl.className = 'cnt ' + (unresolvedHazardCnt > 0 ? 'c-red' : (resolvedHazards.length > 0 ? 'c-green' : ''));
 
     const isHazardView = currentFilter === 'hazard';
+    const isStdActive = after.best.mode === 'standard';
     const selAllBox = document.getElementById('selectAllBox');
     document.getElementById('hazardColLabel').style.display = isHazardView ? 'inline' : 'none';
     selAllBox.style.display = isHazardView ? 'none' : 'inline-block';
-    document.getElementById('colRightHead').textContent = isHazardView ? '状态 / 净省' : '经济型净省';
+    document.getElementById('colRightHead').textContent = isHazardView ? '状态 / 净省' : (isStdActive ? '单组参考' : '经济型净省');
     document.getElementById('tabHint').textContent = isHazardView
       ? '默认「暂不修改」；有候选的冲突/缺编项可人工确认后就地选定，应用时一起写回'
       : '勾选左侧复选框，上方报价拆解与最终结论实时重算';
@@ -2074,7 +2270,7 @@
             ? '<span class="mono">' + escapeHtml(a.origLcsc) + '</span>' + (a.origMpn ? (' (' + escapeHtml(a.origMpn) + ')') : '') + ' → <strong class="mono" style="color:var(--green-text);">' + escapeHtml(a.targetLcsc) + '</strong> (' + escapeHtml(a.targetMpn) + ')'
             : '<span class="mono" style="color:var(--red-text);font-weight:600;">' + escapeHtml(a.origLcsc) + '</span>' + (a.origMpn ? (' (' + escapeHtml(a.origMpn) + ')') : '');
           const rightCell = isPicked
-            ? '<td class="mono num-col" style="color:var(--green-text);font-weight:600;">' + (a.netSave > 0 ? ('省 ¥' + a.netSave.toFixed(2)) : '已选定') + '</td>'
+            ? '<td class="mono num-col" style="color:var(--green-text);font-weight:600;">' + (!isStdActive && a.netSave > 0 ? ('省 ¥' + a.netSave.toFixed(2)) : '已选定·通下单') + '</td>'
             : '<td class="num-col" style="color:var(--red-text);font-weight:600;font-size:11px;">' + escapeHtml(a.impactLabel || '需手修') + '</td>';
           return '<tr>' +
             '<td style="text-align:center;"><span class="hz-dot' + (isPicked ? ' resolved' : '') + '" title="' + (isPicked ? '已人工选定，点击下方应用即可批量写回' : '需人工核实') + '">' + (isPicked ? '✓' : '!') + '</span></td>' +
@@ -2158,7 +2354,23 @@
     return enriched;
   }
 
-  async function refreshLiveFromJlcApi() {
+  async function extFetch(url, init) {
+    if (isInEda && eda.sys_ClientUrl && typeof eda.sys_ClientUrl.request === 'function') {
+      try {
+        const res = await eda.sys_ClientUrl.request(
+          url,
+          (init && init.method) || 'GET',
+          init ? init.body : undefined,
+          init && init.headers ? { headers: init.headers } : undefined
+        );
+        if (res && typeof res.json === 'function') return res;
+      } catch (_e) {}
+    }
+    return fetch(url, init);
+  }
+
+  async function refreshLiveFromJlcApi(onProgress) {
+    const progressCb = typeof onProgress === 'function' ? onProgress : null;
     if (!currentComponents.length) {
       showBanner('请先点击「扫描当前工程」读取器件后再联网查实时价与全库基础件。', 'err');
       return;
@@ -2168,10 +2380,14 @@
     const usdToCny = 7.25;
     let hitCount = 0;
     let newBasicCount = 0;
+    const missedIds = [];
     try {
       const ids = [...new Set(currentComponents.map(c => c.lcsc).filter(id => /^C\d{4,}$/.test(id)))];
-      for (const id of ids) {
-        const resp = await fetch(apiUrl, {
+      for (let i = 0; i < ids.length; i++) {
+        const id = ids[i];
+        showBanner('正在联网查询立创实时单价与库存 (' + (i + 1) + '/' + ids.length + '：' + id + ')...', '');
+        if (progressCb) progressCb(i + 1, ids.length, id);
+        const resp = await extFetch(apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ keyword: id, currentPage: 1, pageSize: 5, searchSource: 'search' })
@@ -2180,7 +2396,11 @@
         const js = await resp.json();
         const list = (js && js.data && js.data.componentPageInfo && js.data.componentPageInfo.list) || [];
         const item = list.find(x => String(x.componentCode || '').toUpperCase() === id);
-        if (!item) continue;
+        if (!item) {
+          liveQueriedMissIds.add(id);
+          missedIds.push(id);
+          continue;
+        }
         hitCount++;
         const libType = String(item.componentLibraryType || '').toLowerCase();
         const cls = libType === 'base' ? 'basic' : (item.preferredComponentFlag ? 'preferred' : (libType === 'expand' ? 'extended' : 'unknown'));
@@ -2189,6 +2409,12 @@
         if (Array.isArray(item.componentPrices) && item.componentPrices.length) {
           const sorted = [...item.componentPrices].sort((a, b) => (a.startNumber || 0) - (b.startNumber || 0));
           if (typeof sorted[0].productPrice === 'number') priceCny = +(sorted[0].productPrice * usdToCny).toFixed(5);
+        }
+        if (priceCny !== null) {
+          liveQueriedMissIds.delete(id);
+        } else {
+          liveQueriedMissIds.add(id);
+          missedIds.push(id);
         }
         for (const c of currentComponents) {
           if (c.lcsc === id) {
@@ -2220,7 +2446,7 @@
       for (const qKey of neededQueries) {
         const [cat, pkg, valText] = qKey.split('||');
         const sizeTok = pkg.replace(/^[RCL]/, '');
-        const resp = await fetch(apiUrl, {
+        const resp = await extFetch(apiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
           body: JSON.stringify({ keyword: valText + ' ' + sizeTok, componentLibraryType: 'base', currentPage: 1, pageSize: 5, searchSource: 'search' })
@@ -2255,14 +2481,14 @@
         }
       }
 
-      const qty = getCurrentQty();
-      const optRes = runOptimization(currentComponents, qty);
-      currentActions = optRes.actions;
-      currentProtected = optRes.protectedItems;
-      showBanner('联网实时查库完成：已更新 ' + hitCount + ' 种板卡料号实时单价/库存' + (newBasicCount ? ('，在线新检索 ' + newBasicCount + ' 颗基础库候选') : '') + '。', 'ok');
-      renderAll();
+      // Preserve all user-checked items & manual hazard selections across live refresh!
+      recomputeForQty(getCurrentQty());
+      const missNote = missedIds.length
+        ? ('；另有 ' + missedIds.join('/') + ' 为国内专属料号（海外公开接口未收录，以官网结算价为准）')
+        : '';
+      showBanner('联网实时查库完成：已更新 ' + hitCount + ' 种板卡料号实时单价/库存' + (newBasicCount ? ('，在线新检索 ' + newBasicCount + ' 颗基础库候选') : '') + missNote + '（已保留你当前的全部勾选状态）。', 'ok');
     } catch (err) {
-      showBanner('联网查库未成功（' + String(err) + '）：请在「扩展管理器 → 已安装」勾选「允许外部交互」并保持联网；当前已继续使用编辑器全库校验 + 离线基础库快照。', 'err');
+      showBanner('联网查库未成功（' + String(err) + '）：若正在使用浏览器网页版，因 Chrome 等浏览器跨域（CORS）策略会拦截对 jlcpcb.com 的请求，联网查库请改用「嘉立创 EDA 专业版桌面客户端」；如在桌面客户端仍失败，请检查网络连接或在「扩展管理器 → 已安装 → 配置」勾选「允许外部交互」后重试（当前已继续使用编辑器全库校验 + 离线基础库快照）。', 'err');
     }
   }
 
@@ -2412,6 +2638,7 @@
 
       const liveEnriched = await enrichFromEdaDeviceLib(parsed);
 
+      liveQueriedMissIds = new Set();
       currentComponents = parsed;
       const qty = getCurrentQty();
       const optRes = runOptimization(currentComponents, qty);
@@ -2423,74 +2650,151 @@
       const hzCnt = currentActions.filter(a => a.tier === 'hazard').length;
       document.getElementById('projectMeta').textContent =
         '工程：' + currentBoardTitle + ' · 器件 ' + currentComponents.length + ' 颗 · 实时校验 ' + liveEnriched + ' 颗立创库 · 可省钱 ' + actCnt + ' 组' + (hzCnt ? (' / 排雷 ' + hzCnt + ' 项') : '');
-      const tabTip = netSource === 'pcb'
-        ? '（当前为 PCB 页签；切到原理图页签扫描可额外核对二极管/MOS 引脚序；点「联网实时查库」同步实时单价与全量基础库）'
-        : '（点击右上角「联网实时查库」可同步最新单价、实时库存与全量基础库候选）';
-      showBanner('扫描完成，已并列生成「经济型 / 标准型」与三贴片层对照账单 ' + tabTip, 'ok');
+      const unpricedLcscCnt = initRec.winner.best.unpricedWithLcsc || 0;
+      const unpricedNoLcscCnt = initRec.winner.best.unpricedNoLcsc || 0;
+      const tabSuffix = netSource === 'pcb'
+        ? '当前为 PCB 页签，切到原理图页签扫描可额外核对二极管/MOS 引脚序。'
+        : '点击「联网实时查库」可同步最新单价、实时库存与全量基础库候选。';
+      if (unpricedLcscCnt > 0) {
+        showBanner(
+          '⚠ 警示：检测到 ' + unpricedLcscCnt + ' 种芯片/扩展件暂无离线单价（如 ' + (initRec.winner.best.unpricedLcscDes || []).join('/') + '，暂按 ¥0 计），当前总价明显偏低！请点击上方红色高亮的「联网实时查库」补全真实料价。' + (netSource === 'pcb' ? '（另：当前为 PCB 页签，切到原理图扫描可核对二极管/MOS 引脚序）' : ''),
+          'err'
+        );
+      } else if (unpricedNoLcscCnt > 0) {
+        showBanner(
+          '扫描完成，但检测到 ' + unpricedNoLcscCnt + ' 种器件尚未绑定 C 编号（如 ' + (initRec.winner.best.unpricedNoLcscDes || []).join('/') + '，暂按 ¥0 计）；请勾选下方「待确认」或完成排雷选型后补全真实料价。',
+          'err'
+        );
+      } else {
+        showBanner('扫描完成，已并列生成「经济型 / 标准型」与三贴片层对照账单（' + tabSuffix + '）', 'ok');
+      }
       renderAll();
     } catch (err) {
       showBanner('扫描失败：' + String(err), 'err');
     }
   }
 
+  async function _openDocAndWait(docUuid) {
+    if (!docUuid || !eda.dmt_EditorControl || !eda.dmt_EditorControl.openDocument) return false;
+    const tabId = await eda.dmt_EditorControl.openDocument(docUuid);
+    if (!tabId) return false;
+    if (eda.dmt_EditorControl.waitForDocumentReady) {
+      return Boolean(await eda.dmt_EditorControl.waitForDocumentReady(tabId));
+    }
+    return true;
+  }
+
+  async function _modifyActiveSch(byDes) {
+    let cnt = 0;
+    const schComps = (await eda.sch_PrimitiveComponent.getAll()) || [];
+    for (const comp of schComps) {
+      const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
+      const a = byDes[des];
+      if (!a) continue;
+      const pid = comp.getState_PrimitiveId();
+      if (a.actionType === 'hand_solder_dnp') {
+        await eda.sch_PrimitiveComponent.modify(pid, { addIntoBom: false });
+        cnt++;
+      } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
+        const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
+        if (a.targetMpn) patch.manufacturerId = a.targetMpn;
+        await eda.sch_PrimitiveComponent.modify(pid, patch);
+        cnt++;
+      }
+    }
+    if (cnt > 0 && eda.sch_Document && eda.sch_Document.save) {
+      await eda.sch_Document.save();
+    }
+    return cnt;
+  }
+
+  async function _modifyActivePcb(byDes) {
+    let cnt = 0;
+    const pcbComps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
+    for (const comp of pcbComps) {
+      const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
+      const a = byDes[des];
+      if (!a) continue;
+      const pid = comp.getState_PrimitiveId();
+      if (a.actionType === 'hand_solder_dnp') {
+        await eda.pcb_PrimitiveComponent.modify(pid, { addIntoBom: false });
+        cnt++;
+      } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
+        const patch = {
+          supplier: 'LCSC',
+          supplierId: a.targetLcsc,
+          otherProperty: { 'JLCPCB Part Class': 'Basic Part' }
+        };
+        if (a.targetMpn) patch.manufacturerId = a.targetMpn;
+        await eda.pcb_PrimitiveComponent.modify(pid, patch);
+        cnt++;
+      }
+    }
+    if (cnt > 0 && eda.pcb_Document && eda.pcb_Document.save) {
+      await eda.pcb_Document.save();
+    }
+    return cnt;
+  }
+
   async function applyCheckedToEda() {
     const checked = currentActions.filter(a => a.selected);
     if (!checked.length) return;
     if (!isInEda) {
-      showBanner('预览模式模拟成功：在嘉立创 EDA 专业版中将直接写回 ' + checked.length + ' 项到原理图/PCB 并校验网表等价。', 'ok');
+      showBanner('预览模式模拟成功：在嘉立创 EDA 专业版中将同步写回 ' + checked.length + ' 组到原理图与 PCB。', 'ok');
       return;
     }
+
     const byDes = {};
     for (const a of checked) { for (const d of a.designators) byDes[d] = a; }
+    const targetDesCount = Object.keys(byDes).length;
+
+    showBanner('正在依次打开并同步写回原理图与 PCB（共 ' + targetDesCount + ' 颗器件）...', '');
 
     let schDone = 0, pcbDone = 0;
+    let schVisited = false, pcbVisited = false;
+
+    // 1. Sync EVERY schematic page via dmt_Schematic + openDocument (so running from PCB tab still updates Schematic!)
     try {
-      const schComps = (await eda.sch_PrimitiveComponent.getAll()) || [];
-      for (const comp of schComps) {
-        const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
-        const a = byDes[des];
-        if (!a) continue;
-        const pid = comp.getState_PrimitiveId();
-        if (a.actionType === 'hand_solder_dnp') {
-          await eda.sch_PrimitiveComponent.modify(pid, { addIntoBom: false });
-          schDone++;
-        } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
-          const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
-          if (a.targetMpn) patch.manufacturerId = a.targetMpn;
-          await eda.sch_PrimitiveComponent.modify(pid, patch);
-          schDone++;
+      if (eda.dmt_Schematic && eda.dmt_Schematic.getAllSchematicsInfo) {
+        const schList = (await eda.dmt_Schematic.getAllSchematicsInfo()) || [];
+        for (const sch of schList) {
+          for (const page of (sch.page || [])) {
+            if (await _openDocAndWait(page.uuid)) {
+              schVisited = true;
+              schDone += await _modifyActiveSch(byDes);
+            }
+          }
         }
       }
-      if (schDone > 0 && eda.sch_Document && eda.sch_Document.save) {
-        await eda.sch_Document.save();
-      }
     } catch (_e) {}
+    if (!schVisited) {
+      try { schDone += await _modifyActiveSch(byDes); } catch (_e) {}
+    }
 
+    // 2. Sync EVERY PCB document via dmt_Pcb + openDocument (so running from Schematic tab still updates PCB!)
     try {
-      const pcbComps = (await eda.pcb_PrimitiveComponent.getAll()) || [];
-      for (const comp of pcbComps) {
-        const des = comp.getState_Designator ? String(comp.getState_Designator() || '').trim() : '';
-        const a = byDes[des];
-        if (!a) continue;
-        const pid = comp.getState_PrimitiveId();
-        if (a.actionType === 'hand_solder_dnp') {
-          await eda.pcb_PrimitiveComponent.modify(pid, { addIntoBom: false });
-          pcbDone++;
-        } else if ((a.actionType === 'replace_basic' || a.actionType === 'bind_basic') && a.targetLcsc) {
-          const patch = { supplier: 'LCSC', supplierId: a.targetLcsc };
-          if (a.targetMpn) patch.manufacturerId = a.targetMpn;
-          await eda.pcb_PrimitiveComponent.modify(pid, patch);
-          pcbDone++;
+      if (eda.dmt_Pcb && eda.dmt_Pcb.getAllPcbsInfo) {
+        const pcbList = (await eda.dmt_Pcb.getAllPcbsInfo()) || [];
+        for (const pcb of pcbList) {
+          if (await _openDocAndWait(pcb.uuid)) {
+            pcbVisited = true;
+            pcbDone += await _modifyActivePcb(byDes);
+          }
         }
       }
-      if (pcbDone > 0 && eda.pcb_Document && eda.pcb_Document.save) {
-        await eda.pcb_Document.save();
-      }
     } catch (_e) {}
+    if (!pcbVisited) {
+      try { pcbDone += await _modifyActivePcb(byDes); } catch (_e) {}
+    }
 
-    showBanner('写回完成：当前画布已更新原理图 ' + schDone + ' 颗 / PCB ' + pcbDone + ' 颗（建议执行 ERC/DRC 复验后导出新 BOM）。', 'ok');
-    if (eda.sys_ToastMessage) {
-      eda.sys_ToastMessage.showMessage('SMT 省钱替换已应用：原理图 ' + schDone + ' 颗，PCB ' + pcbDone + ' 颗', 'success');
+    if (schDone > 0 && pcbDone > 0) {
+      showBanner('双端同步写回完成：原理图已更新 ' + schDone + ' 颗 + PCB 已更新 ' + pcbDone + ' 颗并保存（建议执行 ERC/DRC 复验后上传官网下单）。', 'ok');
+      if (eda.sys_ToastMessage) {
+        eda.sys_ToastMessage.showMessage('原理图 (' + schDone + '颗) + PCB (' + pcbDone + '颗) 已同步写回', 'success');
+      }
+    } else {
+      const missSide = schDone === 0 ? '原理图' : 'PCB';
+      showBanner('⚠ 部分写回：原理图 ' + schDone + ' 颗 / PCB ' + pcbDone + ' 颗。' + missSide + '未能自动切页同步，请手动切到「' + missSide + '」页签点「扫描当前工程」再同步一次，或在原理图执行「设计 → 更新/转换原理图到 PCB」。', 'err');
     }
   }
 
@@ -2522,6 +2826,7 @@
   }
 
   function loadDemoBoard() {
+    liveQueriedMissIds = new Set();
     currentBoardTitle = '演示靶板（含 20V PD 轨 + BUCK_FB + NTC + C99 伪编号 + 0 库存）';
     currentComponents = [
       { designator: 'C15', lcsc: 'C100040', mpn: 'CC0603KRX7R9BB102', value: '1nF', footprint: 'C0603', addIntoBom: true, partClass: 'extended', mountType: 'smd', side: 'top', pinCount: 2, voltageV: 50, tolerancePct: 10, stock: 1233825, unitPriceCny: 0.015, nets: ['+3V3', 'GND'] },
@@ -2618,39 +2923,128 @@
   };
   const AI_CFG_KEY = 'jlc_smt_saver_ai_cfg_v1';
   let lastAiValidatedPicks = [];
+  let lastAiYellowApprovals = [];
+  let aiAbortCtrl = null;
+  let aiTimerHandle = null;
+  let aiStartTs = 0;
+
+  function setAiProgress(opts) {
+    const wrap = document.getElementById('aiProgressWrap');
+    if (!wrap) return;
+    if (opts && opts.hide) {
+      wrap.classList.remove('show');
+      return;
+    }
+    wrap.classList.add('show');
+    const states = (opts && opts.steps) || [];
+    for (let i = 1; i <= 4; i++) {
+      const el = document.getElementById('aiStep' + i);
+      if (!el) continue;
+      el.className = 'ai-step' + (states[i - 1] ? (' ' + states[i - 1]) : '');
+    }
+    const bar = document.getElementById('aiBarFill');
+    if (bar) {
+      bar.className = 'ai-bar-fill' + (opts && opts.barMode ? (' ' + opts.barMode) : '');
+      if (opts && typeof opts.pct === 'number') {
+        bar.style.width = Math.max(0, Math.min(100, opts.pct)) + '%';
+      } else if (!opts || !opts.barMode) {
+        bar.style.width = '0%';
+      }
+    }
+    const det = document.getElementById('aiProgressDetail');
+    if (det && opts && opts.detail !== undefined) det.textContent = opts.detail;
+  }
+
+  function startAiTimer() {
+    stopAiTimer();
+    aiStartTs = Date.now();
+    const tEl = document.getElementById('aiProgressTimer');
+    if (tEl) tEl.textContent = '0.0s';
+    aiTimerHandle = setInterval(() => {
+      const el = document.getElementById('aiProgressTimer');
+      if (el) el.textContent = ((Date.now() - aiStartTs) / 1000).toFixed(1) + 's';
+    }, 100);
+  }
+
+  function stopAiTimer() {
+    if (aiTimerHandle) { clearInterval(aiTimerHandle); aiTimerHandle = null; }
+    const el = document.getElementById('aiProgressTimer');
+    if (el && aiStartTs > 0) el.textContent = ((Date.now() - aiStartTs) / 1000).toFixed(1) + 's';
+  }
+
+  function setAiRunningUi(running) {
+    const runBtn = document.getElementById('runAiBtn');
+    const cancelBtn = document.getElementById('cancelAiBtn');
+    if (runBtn) {
+      runBtn.disabled = running;
+      runBtn.textContent = running ? '研判中...' : '开始 AI 电路研判';
+    }
+    if (cancelBtn) cancelBtn.style.display = running ? 'inline-block' : 'none';
+  }
+
+  async function readOpenAiStream(resp, onChunk) {
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder('utf-8');
+    let buf = '';
+    let contentAcc = '';
+    let reasoningChars = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const ln = rawLine.trim();
+        if (!ln.startsWith('data:')) continue;
+        const payload = ln.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(payload);
+          const delta = (((obj.choices || [])[0] || {}).delta) || {};
+          if (typeof delta.reasoning_content === 'string') reasoningChars += delta.reasoning_content.length;
+          if (typeof delta.content === 'string') contentAcc += delta.content;
+          if (onChunk) onChunk(reasoningChars, contentAcc.length);
+        } catch (_e) {}
+      }
+    }
+    return contentAcc;
+  }
 
   function loadAiConfig() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(AI_CFG_KEY) || 'null'); } catch (_e) {}
     const pid = (saved && AI_PRESETS[saved.provider]) ? saved.provider : 'deepseek';
     const pre = AI_PRESETS[pid];
-    const sessionOnly = (saved && typeof saved.sessionOnly === 'boolean') ? saved.sessionOnly : true;
+    const rememberKey = (saved && typeof saved.rememberKey === 'boolean')
+      ? saved.rememberKey
+      : (saved && typeof saved.sessionOnly === 'boolean' ? !saved.sessionOnly : false);
     document.getElementById('aiProvider').value = pid;
     document.getElementById('aiModel').value = (saved && saved.model) || pre.model;
     document.getElementById('aiBaseUrl').value = (saved && saved.baseUrl) || pre.url;
-    const chk = document.getElementById('aiSessionOnly');
-    if (chk) chk.checked = sessionOnly;
-    document.getElementById('aiKey').value = (!sessionOnly && saved && saved.apiKey) ? saved.apiKey : '';
+    const chk = document.getElementById('aiRememberKey');
+    if (chk) chk.checked = rememberKey;
+    document.getElementById('aiKey').value = (rememberKey && saved && saved.apiKey) ? saved.apiKey : '';
   }
 
   function saveAiConfig() {
-    const chk = document.getElementById('aiSessionOnly');
-    const sessionOnly = chk ? !!chk.checked : true;
+    const chk = document.getElementById('aiRememberKey');
+    const rememberKey = chk ? !!chk.checked : false;
     const cfg = {
       provider: document.getElementById('aiProvider').value,
       model: document.getElementById('aiModel').value.trim(),
       baseUrl: document.getElementById('aiBaseUrl').value.trim(),
       apiKey: document.getElementById('aiKey').value.trim(),
-      sessionOnly
+      rememberKey
     };
     try {
       const toPersist = {
         provider: cfg.provider,
         model: cfg.model,
         baseUrl: cfg.baseUrl,
-        sessionOnly
+        rememberKey
       };
-      if (!sessionOnly && cfg.apiKey) {
+      if (rememberKey && cfg.apiKey) {
         toPersist.apiKey = cfg.apiKey;
       }
       localStorage.setItem(AI_CFG_KEY, JSON.stringify(toPersist));
@@ -2696,6 +3090,18 @@
       localTopology: describeTopo(a.designators),
       allowedCandidates: (a.manualOptions || []).map(o => ({ lcsc_id: o.lcsc, label: o.label }))
     }));
+    const yellowItems = currentActions.filter(a => a.tier === 'yellow').map(a => ({
+      bomKey: a.bomKey,
+      designators: a.designators,
+      footprint: a.footprint,
+      origLcsc: a.origLcsc || 'NO_LCSC',
+      origMpn: a.origMpn,
+      proposedTargetLcsc: a.targetLcsc,
+      proposedTargetMpn: a.targetMpn,
+      reasons: a.reasons.join('; '),
+      localTopology: describeTopo(a.designators)
+    }));
+    const yellowBomKeys = new Set(yellowItems.map(y => y.bomKey));
     const bottomParts = currentComponents
       .filter(c => c.addIntoBom && c.mountType === 'smd' && c.side === 'bottom')
       .map(c => ({ designator: c.designator, comment: c.comment || c.value || c.mpn, footprint: c.footprint, nets: c.nets || [] }));
@@ -2713,22 +3119,72 @@
       };
     }
 
+    // Collect top high-cost / low-stock / economic-blocking non-yellow chips for concise next-rev advice
+    const byKey = new Map();
+    for (const c of afterComps) {
+      if (!c.addIntoBom || c._dnp) continue;
+      const k = bomGroupKey(c);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(c);
+    }
+    const anyUnpricedChip = Array.from(byKey.values()).some(grp => grp[0].lcsc && typeof grp[0].unitPriceCny !== 'number');
+    const totalBomBodyCost = Array.from(byKey.values()).reduce((sum, grp) => {
+      const r = grp[0];
+      return sum + (typeof r.unitPriceCny === 'number' ? r.unitPriceCny * grp.length * qty : 0);
+    }, 0);
+    const topCostDrivers = Array.from(byKey.entries())
+      .filter(([k]) => !yellowBomKeys.has(k))
+      .map(([_k, grp]) => {
+        const r = grp[0];
+        const groupCost = typeof r.unitPriceCny === 'number' ? +(r.unitPriceCny * grp.length * qty).toFixed(2) : null;
+        const sharePct = (!anyUnpricedChip && groupCost !== null && totalBomBodyCost > 0)
+          ? +(groupCost / totalBomBodyCost * 100).toFixed(1)
+          : null;
+        const flags = [];
+        if (isUnhandSolderable(r)) flags.push('细间距/锁标准型');
+        if (typeof r.stock === 'number' && r.stock > 0 && r.stock < 20000) flags.push('低库存(' + r.stock + ')');
+        if (typeof r.stock === 'number' && r.stock <= 0) flags.push('0库存');
+        return {
+          designators: grp.map(g => g.designator),
+          lcsc: r.lcsc || 'NO_LCSC',
+          mpn: r.mpn || r.comment || r.value || '',
+          footprint: r.footprint,
+          partClass: r.partClass,
+          qtyTotal: grp.length * qty,
+          unitPriceCny: r.unitPriceCny,
+          groupCostCny: groupCost,
+          bomCostSharePct: sharePct,
+          stock: r.stock,
+          flags
+        };
+      })
+      .filter(d => (d.groupCostCny !== null && d.groupCostCny >= 10) || d.flags.length > 0)
+      .sort((a, b) => (b.groupCostCny ?? -1) - (a.groupCostCny ?? -1))
+      .slice(0, 4);
+
     return {
       board: currentBoardTitle,
       qty,
       recommendedSide: recInfo.winner.assemblySide,
       recommendedMode: recInfo.winner.best.mode,
+      priceDataStatus: anyUnpricedChip ? 'partial_missing_live_prices' : 'complete',
       sideAnalysis,
       hazards,
-      bottomSmdParts: bottomParts.slice(0, 20)
+      yellowItems,
+      bottomSmdParts: bottomParts.slice(0, 20),
+      topCostDrivers
     };
   }
 
   function buildAiUserPromptText(pkt) {
     return (
-      '你是硬件电路与嘉立创 SMT 降本专家。请结合以下工程的局部网表连接关系，研判：(1) 参数冲突或缺失 C 编器件应选哪个基础库候选（仅允许从 allowedCandidates 的 lcsc_id 中选择，若无法确定请留空，严禁编造 C 编号）；(2) 背面贴片件是否应翻回正面还是保持原布局只贴顶层。\n' +
+      '你是硬件电路与嘉立创 SMT 降本专家。请聚焦【当期立刻可执行的选型与贴片决策】，结合局部网表研判：\n' +
+      '(1) hazards（红灯冲突/缺编）：从 allowedCandidates 的 lcsc_id 中选出最安全合理的料号（严禁编造 C 编号，不确定留空）；\n' +
+      '(2) yellowItems（黄灯待确认：缺编自动补绑、低压安全降额等）：逐项判断 approve=true/false 并用一句话说明网表依据（注意这些是本轮就能直接勾选执行的方案，不要放到下版改版里重复讲）；\n' +
+      '(3) bottomSmdParts：用 1–2 句话给出背面翻面或只贴顶层的建议；\n' +
+      '(4) redesign_advice（次要附注，严格控制在 1–2 句话、≤80 字！）：仅当 topCostDrivers 中存在明显占料费大头、低库存或锁死标准型的核心芯片（如高价 IMU/MCU）时简单点一句下版改版方向，切勿长篇大论喧宾夺主；若 priceDataStatus 为 partial_missing_live_prices 则不要编造料费占比。\n' +
       '请严格输出纯 JSON（不要多余 Markdown），格式如下：\n' +
-      '{"resolutions":[{"bomKey":"...","lcsc_id":"Cxxxxx","reason":"结合网表拓扑的中文原理解释"}],"flip_advice":"背面贴片整板语境研判","summary":"一句话总结"}\n\n' +
+      '{"resolutions":[{"bomKey":"...","lcsc_id":"Cxxxxx","reason":"简明网表依据"}],"yellow_approvals":[{"bomKey":"...","approve":true,"reason":"一句话依据"}],"flip_advice":"1-2句背面研判","redesign_advice":"≤80字精炼附注（无必要可留空）","summary":"一句话核心结论"}\n\n' +
       '工程上下文数据：\n' + JSON.stringify(pkt, null, 2)
     );
   }
@@ -2746,6 +3202,9 @@
   function openAiModal() {
     loadAiConfig();
     lastAiValidatedPicks = [];
+    lastAiYellowApprovals = [];
+    setAiProgress({ hide: true });
+    setAiRunningUi(false);
     document.getElementById('adoptAiBtn').style.display = 'none';
     document.getElementById('aiPromptPreview').classList.remove('show');
     const box = document.getElementById('aiResultBox');
@@ -2754,13 +3213,17 @@
       box.textContent = '请先点击主面板「扫描当前工程」读取板卡网表，再打开 AI 电路研判。';
     } else {
       const hzCnt = currentActions.filter(a => a.tier === 'hazard').length;
+      const ywCnt = currentActions.filter(a => a.tier === 'yellow').length;
       const botCnt = currentComponents.filter(c => c.addIntoBom && c.mountType === 'smd' && c.side === 'bottom').length;
-      box.textContent = '已就绪：当前工程「' + currentBoardTitle + '」待研判排雷 ' + hzCnt + ' 项、背面贴片 ' + botCnt + ' 颗。\n填好 API Key 点击「开始 AI 电路研判」，或直接点「复制 AI 诊断包（免 Key）」贴给任意免费网页大模型。';
+      box.textContent = '已就绪：当前工程「' + currentBoardTitle + '」排雷 ' + hzCnt + ' 项、待确认(黄灯) ' + ywCnt + ' 项、背面贴片 ' + botCnt + ' 颗。\n填好 API Key 点击「开始 AI 电路研判」（如有缺价芯片会自动先联网查实时价），或点「复制 AI 诊断包（免 Key）」。';
     }
     document.getElementById('aiModal').classList.add('show');
   }
 
   function closeAiModal() {
+    if (aiAbortCtrl) { try { aiAbortCtrl.abort(); } catch (_e) {} aiAbortCtrl = null; }
+    stopAiTimer();
+    setAiRunningUi(false);
     document.getElementById('aiModal').classList.remove('show');
   }
 
@@ -2794,6 +3257,7 @@
     const adoptBtn = document.getElementById('adoptAiBtn');
     adoptBtn.style.display = 'none';
     lastAiValidatedPicks = [];
+    lastAiYellowApprovals = [];
     if (!currentComponents.length) {
       box.className = 'ai-result err';
       box.textContent = '请先点击主面板「扫描当前工程」读取器件与网表。';
@@ -2806,16 +3270,54 @@
       box.textContent = '请先填写 API Key（若不想填 Key，可点击左侧「复制 AI 诊断包（免 Key）」直接贴给外部网页大模型）。';
       return;
     }
+
+    if (aiAbortCtrl) { try { aiAbortCtrl.abort(); } catch (_e) {} }
+    aiAbortCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const signal = aiAbortCtrl ? aiAbortCtrl.signal : undefined;
+    setAiRunningUi(true);
+    startAiTimer();
     box.className = 'ai-result';
-    box.textContent = '正在调用 ' + cfg.provider + ' (' + cfg.model + ') 结合网表拓扑研判中...';
-    const promptText = buildAiUserPromptText(buildAiTopologyPacket());
 
     try {
+      // Stage 1: Real per-part live price sync if any LCSC chip lacks offline unit price
+      const preRec = chooseBestPracticalSide(simulateSelected(currentComponents, currentActions), getCurrentQty());
+      if ((preRec.winner.best.unpricedWithLcsc || 0) > 0) {
+        setAiProgress({ steps: ['active', '', '', ''], pct: 5, detail: '正在联网同步实时料价与库存...' });
+        box.textContent = '① 检测到 ' + preRec.winner.best.unpricedWithLcsc + ' 种芯片暂无离线单价，正在同步实时料价...';
+        try {
+          await refreshLiveFromJlcApi((done, total, id) => {
+            setAiProgress({
+              steps: ['active', '', '', ''],
+              pct: Math.round((done / Math.max(1, total)) * 100),
+              detail: '正在联网查实时价 (' + done + '/' + total + '：' + id + ')...'
+            });
+          });
+        } catch (_e) {}
+      }
+
+      // Stage 2: Build real topology packet & dispatch request
+      const promptText = buildAiUserPromptText(buildAiTopologyPacket());
+      const kbStr = (new Blob([promptText]).size / 1024).toFixed(1) + ' KB';
+      setAiProgress({
+        steps: ['done', 'active', '', ''],
+        barMode: 'indeterminate',
+        detail: '已构建 ' + kbStr + ' 局部网表诊断包，正在发送至 ' + cfg.provider + ' (' + cfg.model + ')...'
+      });
+      box.textContent = '② 已发送 ' + kbStr + ' 局部网表请求至 ' + cfg.provider + ' (' + cfg.model + ')，等待服务端响应...';
+
+      // Stage 3: Wait for real HTTP response & stream tokens (honest indeterminate bar + real live counters)
+      setAiProgress({
+        steps: ['done', 'done', 'active', ''],
+        barMode: 'indeterminate',
+        detail: '请求已发出（' + kbStr + '），等待 ' + cfg.model + ' 推理返回...'
+      });
+
       let rawText = '';
       if (preset.protocol === 'gemini') {
         const url = cfg.baseUrl.replace('{model}', encodeURIComponent(cfg.model));
         const resp = await fetch(url, {
           method: 'POST',
+          signal,
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: promptText }] }],
@@ -2823,12 +3325,18 @@
           })
         });
         if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + (await resp.text()).slice(0, 240));
+        setAiProgress({
+          steps: ['done', 'done', 'active', ''],
+          barMode: 'indeterminate',
+          detail: '已收到服务端响应 (HTTP ' + resp.status + ')，正在读取返回结果...'
+        });
         const js = await resp.json();
         const parts = (((js.candidates || [])[0] || {}).content || {}).parts || [];
         rawText = parts.filter(p => p.text && !p.thought).map(p => p.text).join('\n');
       } else if (preset.protocol === 'anthropic') {
         const resp = await fetch(cfg.baseUrl, {
           method: 'POST',
+          signal,
           headers: {
             'Content-Type': 'application/json',
             'x-api-key': cfg.apiKey,
@@ -2843,29 +3351,80 @@
           })
         });
         if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + (await resp.text()).slice(0, 240));
+        setAiProgress({
+          steps: ['done', 'done', 'active', ''],
+          barMode: 'indeterminate',
+          detail: '已收到服务端响应 (HTTP ' + resp.status + ')，正在读取返回结果...'
+        });
         const js = await resp.json();
         rawText = (js.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
       } else {
         const headers = { 'Content-Type': 'application/json' };
         if (cfg.apiKey) headers['Authorization'] = 'Bearer ' + cfg.apiKey;
-        const resp = await fetch(cfg.baseUrl, {
+        let resp = await fetch(cfg.baseUrl, {
           method: 'POST',
+          signal,
           headers,
           body: JSON.stringify({
             model: cfg.model,
             temperature: 0.1,
+            stream: true,
             messages: [{ role: 'user', content: promptText }]
           })
         });
+        // Fallback transparently if a relay endpoint rejects stream: true
+        if (!resp.ok && resp.status === 400) {
+          resp = await fetch(cfg.baseUrl, {
+            method: 'POST',
+            signal,
+            headers,
+            body: JSON.stringify({
+              model: cfg.model,
+              temperature: 0.1,
+              messages: [{ role: 'user', content: promptText }]
+            })
+          });
+        }
         if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + (await resp.text()).slice(0, 240));
-        const js = await resp.json();
-        rawText = ((((js.choices || [])[0] || {}).message || {}).content) || '';
+        const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/event-stream') && resp.body && resp.body.getReader) {
+          setAiProgress({
+            steps: ['done', 'done', 'active', ''],
+            barMode: 'indeterminate',
+            detail: '已连接流式响应 (HTTP 200)，等待首个思考/结论字节...'
+          });
+          rawText = await readOpenAiStream(resp, (thinkChars, outChars) => {
+            const bits = [];
+            if (thinkChars > 0) bits.push('深度思考 ' + thinkChars + ' 字');
+            if (outChars > 0) bits.push('生成结论 ' + outChars + ' 字');
+            setAiProgress({
+              steps: ['done', 'done', 'active', ''],
+              barMode: 'indeterminate',
+              detail: '正在实时接收模型返回：' + (bits.join(' → ') || '已建连')
+            });
+            box.textContent = '③ 收到服务端流式响应（' + (bits.join(' → ') || '首包到达') + '），正在完成结构化输出...';
+          });
+        } else {
+          setAiProgress({
+            steps: ['done', 'done', 'active', ''],
+            barMode: 'indeterminate',
+            detail: '已收到服务端响应 (HTTP ' + resp.status + ')，正在解析 JSON...'
+          });
+          const js = await resp.json();
+          rawText = ((((js.choices || [])[0] || {}).message || {}).content) || '';
+        }
       }
+
+      // Stage 4: Parse JSON & run deterministic whitelist anti-hallucination audit
+      setAiProgress({
+        steps: ['done', 'done', 'done', 'active'],
+        pct: 90,
+        detail: '已收完模型返回（' + rawText.length + ' 字），正在执行实库白名单安全审计...'
+      });
 
       const parsed = extractJsonFromLlmText(rawText);
       const lines = [];
-      if (parsed.summary) lines.push('【AI 总结】' + parsed.summary);
-      if (parsed.flip_advice) lines.push('【背面翻面研判】' + parsed.flip_advice);
+      if (parsed.summary) lines.push('【核心结论】' + parsed.summary);
 
       const validated = [];
       const blockedFake = [];
@@ -2877,37 +3436,83 @@
         const allowed = (act.manualOptions || []).some(o => o.lcsc === cid);
         if (allowed) {
           validated.push({ act, lcsc: cid, reason: item.reason || '' });
-          lines.push('✓ ' + act.designators.join(',') + ' → ' + cid + '（' + (item.reason || '已通过实库候选白名单审计') + '）');
+          lines.push('✓ [排雷] ' + act.designators.join(',') + ' → ' + cid + '（' + (item.reason || '已通过实库白名单审计') + '）');
         } else {
           blockedFake.push(act.designators.join(',') + ' -> ' + cid);
         }
       }
+
+      const yellowApproved = [];
+      for (const item of (parsed.yellow_approvals || [])) {
+        const act = currentActions.find(a => a.tier === 'yellow' && a.bomKey === item.bomKey);
+        if (!act) continue;
+        if (item.approve === true) {
+          yellowApproved.push({ act, reason: item.reason || '' });
+          lines.push('✓ [待确认] ' + act.designators.join(',') + ' → ' + act.targetLcsc + '（' + (item.reason || '网表核验通过') + '）');
+        } else if (item.approve === false) {
+          lines.push('✕ [暂不建议] ' + act.designators.join(',') + '（' + (item.reason || '建议保留原料') + '）');
+        }
+      }
+
+      if (parsed.flip_advice) lines.push('【背面研判】' + parsed.flip_advice);
+      if (parsed.redesign_advice) lines.push('【附：下版改版参考】' + parsed.redesign_advice);
       if (blockedFake.length) {
         lines.push('⚠ 安全审计已自动拦截非白名单料号：' + blockedFake.join('; '));
       }
 
       lastAiValidatedPicks = validated;
+      lastAiYellowApprovals = yellowApproved;
+      stopAiTimer();
+      const elapsedSec = ((Date.now() - aiStartTs) / 1000).toFixed(1);
+      setAiProgress({
+        steps: ['done', 'done', 'done', 'done'],
+        barMode: 'done',
+        detail: '研判与白名单审计完成（排雷 ' + validated.length + ' + 待确认 ' + yellowApproved.length + ' 项 · 耗时 ' + elapsedSec + 's）'
+      });
       box.className = 'ai-result ok';
       box.textContent = lines.join('\n') || rawText;
-      if (validated.length > 0) {
-        adoptBtn.textContent = '一键采纳 AI 推荐选型 (' + validated.length + ' 项)';
+      const totalAdopt = validated.length + yellowApproved.length;
+      if (totalAdopt > 0) {
+        const partsLbl = [];
+        if (validated.length) partsLbl.push('排雷 ' + validated.length);
+        if (yellowApproved.length) partsLbl.push('待确认 ' + yellowApproved.length);
+        adoptBtn.textContent = '一键采纳 AI 推荐（' + partsLbl.join(' + ') + ' 项）';
         adoptBtn.style.display = 'inline-block';
       }
     } catch (err) {
+      stopAiTimer();
+      const isAbort = err && (err.name === 'AbortError' || String(err).includes('AbortError'));
+      setAiProgress({
+        steps: ['done', 'done', 'err', ''],
+        barMode: 'err',
+        detail: isAbort ? '已手动取消本次 AI 研判' : ('调用失败：' + String(err).slice(0, 100))
+      });
       box.className = 'ai-result err';
-      box.textContent = 'AI 调用未成功（' + String(err) + '）：请确认在扩展管理器已勾选「允许外部交互」且 API Key / 网络可用；或点击「复制 AI 诊断包（免 Key）」直接去外部大模型研判。';
+      box.textContent = isAbort
+        ? '已取消本次 AI 电路研判，可随时重新发起。'
+        : ('AI 调用未成功（' + String(err) + '）：请检查 API Key 与网络连接（浏览器网页版受 CORS 限制可能拦截部分模型接口，建议使用桌面客户端；如在客户端仍受限请在「扩展管理器 → 已安装 → 配置」勾选「允许外部交互」；亦可点击「复制 AI 诊断包（免 Key）」去外部大模型研判）。');
+    } finally {
+      aiAbortCtrl = null;
+      setAiRunningUi(false);
     }
   }
 
   function adoptAiPicks() {
-    if (!lastAiValidatedPicks.length) return;
+    if (!lastAiValidatedPicks.length && !lastAiYellowApprovals.length) return;
     for (const p of lastAiValidatedPicks) {
       applyManualHazardChoice(p.act, p.lcsc);
     }
-    const cnt = lastAiValidatedPicks.length;
+    for (const y of lastAiYellowApprovals) {
+      y.act.selected = true;
+    }
+    const hCnt = lastAiValidatedPicks.length;
+    const yCnt = lastAiYellowApprovals.length;
     closeAiModal();
     renderAll();
-    showBanner('已采纳 AI 推荐并完成 ' + cnt + ' 组排雷选型绑定，上方报价已实时重算（点击右下角「应用勾选方案」即可批量写回工程）。', 'ok');
+    const bits = [];
+    if (hCnt) bits.push('排雷绑定 ' + hCnt + ' 组');
+    if (yCnt) bits.push('待确认勾选 ' + yCnt + ' 组');
+    showBanner('已一键采纳 AI 推荐：' + bits.join(' + ') + '，上方报价已实时重算（点击右下角「同步写回原理图与 PCB」即可批量写回工程）。', 'ok');
   }
 
   if (typeof window !== 'undefined') {
@@ -2931,6 +3536,9 @@
     document.getElementById('aiBaseUrl').value = pre.url;
   });
   document.getElementById('copyAiPromptBtn').addEventListener('click', copyAiDiagnosticPacket);
+  document.getElementById('cancelAiBtn').addEventListener('click', () => {
+    if (aiAbortCtrl) { try { aiAbortCtrl.abort(); } catch (_e) {} }
+  });
   document.getElementById('runAiBtn').addEventListener('click', runAiCircuitReview);
   document.getElementById('adoptAiBtn').addEventListener('click', adoptAiPicks);
   document.getElementById('demoBtn').addEventListener('click', loadDemoBoard);

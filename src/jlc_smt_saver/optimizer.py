@@ -83,6 +83,11 @@ class SideComparisonRow:
     other_side_unhand_solderable: List[str] = field(default_factory=list)
     practical: bool = True
     impractical_reason: str = ""
+    before_setup_fee: float = 0.0
+    before_stencil_fee: float = 0.0
+    after_safe_setup_fee: float = 0.0
+    after_safe_stencil_fee: float = 0.0
+    after_safe_includes_plugin_dnp: bool = False
 
 
 @dataclass
@@ -520,7 +525,11 @@ def build_optimization_plan(
                         estimated_price_delta_cny=est_price,
                         estimated_net_saving_cny=round(eff_replace_feeder_save - est_price, 2),
                         reasons=[
-                            f"缺失 C 编号自动选型：按 {pkg_norm} {rep.value or rep.comment} 匹配高库存基础库 {entry.lcsc_id}（现货 {entry.stock_count}），确认后可免扩展换料费并直接打通 SMT 下单"
+                            (
+                                f"缺失 C 编号自动选型：按 {pkg_norm} {rep.value or rep.comment} 匹配高库存基础库 {entry.lcsc_id}（现货 {entry.stock_count}），确认后可免扩展换料费并直接打通 SMT 下单"
+                                if eff_replace_feeder_save > 0
+                                else f"缺失 C 编号自动选型：按 {pkg_norm} {rep.value or rep.comment} 匹配高库存基础库 {entry.lcsc_id}（现货 {entry.stock_count}），确认后可直接打通 SMT 下单（标准型按总料种收 ¥{rules.standard_basic_feeder_fee:g}/种，基础库不免换料费）"
+                            )
                         ],
                         rejected_candidates=bind_rejected,
                     )
@@ -838,6 +847,7 @@ def build_optimization_plan(
         "economic": "经济型",
         "standard": "标准型",
     }
+    has_blue_dnp = bool(allow_plugin_dnp and any(a.tier == "blue" for a in actions))
     side_comparisons: List[SideComparisonRow] = []
     for sk in ("top_only", "bottom_only", "both"):
         b_cb: CostBreakdown = base_side_m[sk]["best_breakdown"]
@@ -865,6 +875,11 @@ def build_optimization_plan(
                 other_side_unhand_solderable=list(full_side_m[sk]["other_side_unhand_solderable"]),
                 practical=bool(full_side_m[sk]["practical"]),
                 impractical_reason=str(full_side_m[sk]["impractical_reason"]),
+                before_setup_fee=b_cb.setup_fee,
+                before_stencil_fee=b_cb.stencil_fee,
+                after_safe_setup_fee=c_cb.setup_fee,
+                after_safe_stencil_fee=c_cb.stencil_fee,
+                after_safe_includes_plugin_dnp=has_blue_dnp,
             )
         )
 

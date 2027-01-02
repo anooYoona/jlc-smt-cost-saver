@@ -60,12 +60,17 @@ let afterNetlistJson = '';
 const appliedSch = [];
 const schModifyErrors = [];
 
-// Open first page to snapshot BEFORE netlist
+// Open first page to snapshot BEFORE netlist & BEFORE schematic ERC baseline
 const firstPageTab = await eda.dmt_EditorControl.openDocument(sch.page[0].uuid);
 if (!firstPageTab || !(await eda.dmt_EditorControl.waitForDocumentReady(firstPageTab))) {
   throw new Error('Schematic page failed to open: ' + sch.page[0].uuid);
 }
 beforeNetlistJson = await readNetlistText();
+const beforeSchDrcItems = (await eda.sch_Drc.check(true, false, true)) || [];
+const beforeSchErrors = beforeSchDrcItems.filter((item) => {
+  const t = typeof item === 'object' && item ? String(item.type || item.severity || '') : '';
+  return t === 'error' || t === 'fatalError';
+});
 
 if (!verifyOnly && actions.length > 0) {
   for (const page of sch.page) {
@@ -180,7 +185,7 @@ if (pcbs.length > 0) {
           const patch = {
             supplier: 'LCSC',
             supplierId: String(act.target_lcsc),
-            otherProperty: { 'JLCPCB Part Class': 'Basic Part' },
+            otherProperty: { 'JLCPCB Part Class': String(act.target_part_class || 'Basic Part') },
           };
           if (act.target_mpn) {
             patch.manufacturerId = String(act.target_mpn);
@@ -230,6 +235,7 @@ return {
   appliedPcb,
   schModifyErrors,
   pcbModifyErrors,
+  beforeSchErcErrorCount: beforeSchErrors.length,
   schErcErrorCount: schErrors.length,
   beforePcbDrcTotalCount,
   pcbDrcState,
