@@ -14,6 +14,7 @@
   "economic_packaging_fee": 0.0,
   "economic_allow_double_side": false,
   "economic_min_pitch_mm": 0.40,
+  "economic_leadless_block_pitch_mm": 0.40,
   "standard_setup_fee_single": 150.0,
   "standard_setup_fee_double": 300.0,
   "standard_stencil_fee_per_side": 50.0,
@@ -28,5 +29,12 @@
   "jlceda_large_area_threshold_m2": 1.0,
   "jlceda_large_area_smd_joint_fee": 0.005,
   "private_lib_feeder_fee": 20.0,
-  "max_flippable_bottom_parts": 5
+  "max_flippable_bottom_parts": 5,
+  "max_practical_manual_smd": 10,
+  "unhand_solderable_max_pitch_mm": 0.50,
+  "unhand_solderable_coarse_pitch_mm": 0.80,
+  "unhand_solderable_min_pins": 28,
+  "unhand_solderable_pkg_regex": "(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF|ESOP|HSOP|HTSSOP)(?:[^A-Z0-9]|$)",
+  "unhand_solderable_mod_regex": "(?:WIFIM|ESP32|ESP-?12|ESP-?01|MODULE|MINI-1|WROOM|WROVER)",
+  "min_action_saving_cny": 1.0
 }

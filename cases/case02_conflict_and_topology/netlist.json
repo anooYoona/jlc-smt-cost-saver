@@ -1,7 +1,7 @@
 {
   "components": {
     "u1": {
-      "props": {"Designator": "U1", "Name": "ESP32-S3-MINI-1", "Supplier Part": "C2913202", "Manufacturer Part": "ESP32-S3-MINI-1-N8", "FootprintName": "WIFIM-SMD_ESP32-S3-MINI-1", "Add into BOM": "yes"},
+      "props": {"Designator": "U1", "Name": "ESP32-S3-WROOM-1", "Supplier Part": "C2913202", "Manufacturer Part": "ESP32-S3-WROOM-1-N16R8", "FootprintName": "WIFIM-SMD_ESP32-S3-WROOM-1", "Add into BOM": "yes"},
       "pinInfoMap": {
         "1": {"number": "1", "name": "3V3", "net": "+3V3"},
         "2": {"number": "2", "name": "GND", "net": "GND"},

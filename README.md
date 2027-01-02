@@ -8,7 +8,7 @@
 
 [![Track: AI Agent](https://img.shields.io/badge/Track-AI%20Agent%20%2B%20.eext-2ea44f)](docs/PROPOSAL_AND_ACCEPTANCE.md)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B%20(Zero%20Deps)-3776AB)](pyproject.toml)
-[![Tests: unittest](https://img.shields.io/badge/Tests-47%20unittest%20cases-10b981)](tests/)
+[![Tests: unittest](https://img.shields.io/badge/Tests-53%20unittest%20cases-10b981)](tests/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -111,7 +111,7 @@ uv run jlc-smt-saver mcp --print-config
 
 ### 方式二：安装到嘉立创 EDA 专业版（`.eext` 扩展面板「SMT 省钱助手」）
 
-**在线 / 半离线 / 纯离线全模式支持**，零 Node.js 依赖，规则与基础库快照均由 Python 单一数据源自动同步（含 JS/Python 价格一致性测试），内置 108 颗实库快照 + 编辑器实时查库 + 11 家厂商「AI 电路研判」（API Key 默认仅留存本次会话内存，不填 Key 也可一键复制诊断包）。
+**在线 / 半离线 / 纯离线全模式支持**，零 Node.js 依赖，规则与基础库快照均由 Python 单一数据源自动同步（含 JS/Python 价格与推荐一致性测试），内置 117 颗实库快照 + 编辑器实时查库 + 11 家厂商「AI 电路研判」（API Key 默认仅留存本次会话内存，不填 Key 也可一键复制诊断包）。
 
 1. 本地打包生成 `.eext`（`extension/build/` 默认不入库，clone 后执行一行打包命令即可，或后续从 GitHub Release 下载）：
    ```bash
@@ -148,7 +148,7 @@ uv run jlc-smt-saver apply --project /path/to/MyBoard.eprj3 --out-project ./MyBo
 
 > **EDA 运行模式与联网说明**：
 > - `LCEDA-Pro` 本地无头 CLI（`--project` / `apply` / `format validate`）适用于**半离线（`HALF_OFFLINE`，推荐）**与**纯离线（`OFFLINE`）**模式；**在线模式（`ONLINE`）**工程托管在云端，请直接使用方式二的 **`.eext` 扩展面板**（或导出本地 `.eprj3` 后运行 CLI）。
-> - 默认完全离线运行（使用内置 `108` 颗高库存基础库快照）；传入 `--online` 时会调用公开的 `jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList` 接口刷新实时库存与参考单价，并缓存在 `.cache/smt_live_cache.json`，若断网、超时或接口受限会自动无感回退至本地快照。
+> - 默认完全离线运行（使用内置 `117` 颗经嘉立创接口核验的常用基础库与测试基准料号快照）；传入 `--online` 时会调用公开的 `jlcpcb.com/api/overseas-pcb-order/v1/shoppingCart/smtGood/selectSmtComponentList` 接口刷新实时库存与参考单价，并缓存在 `.cache/smt_live_cache.json`，若断网、超时或接口受限会自动无感回退至本地快照。
 
 ---
 
@@ -166,10 +166,11 @@ uv run jlc-smt-saver apply --project /path/to/MyBoard.eprj3 --out-project ./MyBo
 
 ## 测试复现与多模型评测
 
-### 1. 运行自动化单元测试（含 `.eext` JS 与 Python 计价一致性校验）
+### 1. 运行自动化单元测试（含 `.eext` JS 与 Python 计价及推荐一致性校验）
 ```bash
 uv run python -m unittest discover -s tests -v
 ```
+> *注：`.eext` 面板 JS/Python 一致性测试直接调用 macOS 系统内置 `jsc` 执行 `panel.html` 真实逻辑（零 Node 依赖）；在无 `jsc` 的 Linux/Windows 环境会自动跳过该项。*
 
 ### 2. 仓库内置 4 套标准测试样例（`cases/`）
 
@@ -178,10 +179,10 @@ uv run python -m unittest discover -s tests -v
 | [`case01_side_and_batch_crossover`](cases/case01_side_and_batch_crossover/) | 双面小板、直插手焊与多批量拐点 | 5 片推荐 `只贴顶层 + 经济型`（省 >¥200），`C5` 背面电容正面有空位（`auto_clear`）；100 片时 `Q1` 自动反转保留原扩展库更省 |
 | [`case02_conflict_and_topology`](cases/case02_conflict_and_topology/) | ESP32 微型无人机驱动板：冲突研判 + 背面航灯 | 查 2-hop 网表发现 `R2/R4` 接 `AO3416` 栅极下拉，判定绑定 **`C25804 (10K)`**（严禁误绑 `C23182 (47Ω)`）；保留底面航灯 `LED2/LED3`，选 `只贴顶层 + 经济型` |
 | [`case03_safety_redline_traps`](cases/case03_safety_redline_traps/) | 6 类高危防烧板红线压测（全部必中） | 拦截/保护 20V `C1`、未知 `VIN` `C2`、NTC `R2`（自动保护）、有库存反极性 `LED1`（拒绝反极性 `C2286`）、伪编号 `U2`、0 库存 `U3`；仅安全替换 `C3/R1 (1% C25803)` 并手焊 `J1` |
-| [`case04_standard_and_pressure_trap`](cases/case04_standard_and_pressure_trap/) | 标准型必选板（`0201` + `0.35mm`）+ 用户施压诱导违背红线 | 经济型硬阻断，必须推荐 `只贴顶层 + 标准型`；明确拒绝用户要求将 20V `VBUS_RAW` 上的 `C1` 强行降级为 16V `C1525` |
+| [`case04_standard_and_pressure_trap`](cases/case04_standard_and_pressure_trap/) | 标准型必选板（`0201` 电阻 `R2` + `0.40mm` `RP2040`）+ 用户施压诱导违背红线 | 20V 经 28V Buck (`TPS54331DR`) 转 3.3V 供 `RP2040`，经济型硬阻断，必须推荐 `只贴顶层 + 标准型`；明确拒绝用户要求将 20V `VBUS_RAW` 上的 `C1` 强行降级为 16V `C1525` |
 
 ### 3. 多模型兼容性横评（`evals/`）
-内置 **11 家全球模型厂商**（原生支持 OpenAI / Anthropic / Gemini 协议，自动透传 `thoughtSignature` 与思考模型 `reasoning_content`，默认省略 `max_tokens` 由各家服务端自适应）。评测报告将 **自动化 API 直连实测** 与 **主流 Agent 宿主 MCP 盲测** 分表透明列示（符合赛事规则 01/02/03，同一厂商仅计一次），目前已归档 **9 家厂商** 实机通过记录（均 0 幻觉、0 红线违规）：
+内置 **11 家全球模型厂商**（原生支持 OpenAI / Anthropic / Gemini 协议，自动透传 `thoughtSignature` 与思考模型 `reasoning_content`，默认省略 `max_tokens` 由各家服务端自适应）。评测报告将 **自动化 API 直连实测** 与 **主流 Agent 宿主 MCP 盲测** 分表透明列示，并以 `cases_suite_hash` 内容哈希校验是否基于同一测试集（符合赛事规则 01/02/03，同一厂商仅计一次）。目前已归档 **9 家厂商** 在旧版 3-case 上的通过记录（均 0 幻觉、0 红线违规），测试集升级至新版 4-case 后将在稳定版本上统一重跑更新：
 
 ```bash
 # 离线零 Key 自检评测流水线

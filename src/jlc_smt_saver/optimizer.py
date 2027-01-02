@@ -100,6 +100,7 @@ class RecommendationSummary:
     saving_vs_same_side_cny: float
     other_side_manual_count: int
     other_side_manual_designators: List[str] = field(default_factory=list)
+    side_switch_saving_cny: float = 0.0
     summary: str = ""
 
 
@@ -154,11 +155,27 @@ def _apply_actions_to_components(
     actions: List[OptimizationAction],
     allowed_tiers: Set[str],
     catalog: PartCatalog,
+    mode: str = "economic",
+    rules: SmtRuleConfig = DEFAULT_RULES,
+    qty: int = 5,
 ) -> Tuple[List[ComponentRecord], Set[str]]:
-    """Simulate applying selected tier actions to produce the post-optimization component list."""
+    """Simulate applying selected tier actions for a specific process mode.
+
+    Ensures monotonic cost safety: under Standard mode (where Basic & Extended share
+    the same ¥8 feeder fee), skip in-stock `replace_basic` swaps whose unit-price
+    increase exceeds the mode's feeder-fee delta so optimization never raises cost.
+    """
     by_bom_action: Dict[str, OptimizationAction] = {
         a.bom_key: a for a in actions if a.tier in allowed_tiers
     }
+    group_counts: Dict[str, int] = {}
+    existing_lcsc_bom_keys: Dict[str, Set[str]] = {}
+    for c in components:
+        if c.add_into_bom:
+            group_counts[c.bom_key] = group_counts.get(c.bom_key, 0) + 1
+            if c.lcsc_id:
+                existing_lcsc_bom_keys.setdefault(c.lcsc_id.upper(), set()).add(c.bom_key)
+
     updated: List[ComponentRecord] = []
     dnp_des: Set[str] = set()
 
@@ -172,6 +189,36 @@ def _apply_actions_to_components(
             updated.append(comp)
         elif act.action_type in ("replace_basic", "bind_basic") and act.target_lcsc:
             entry = catalog.get(act.target_lcsc)
+            is_zero_stock = comp.stock_count is not None and comp.stock_count <= 0
+            if act.action_type == "replace_basic" and not is_zero_stock:
+                target_price = entry.unit_price_cny if entry else None
+                if comp.unit_price_cny is not None and target_price is not None:
+                    cnt = group_counts.get(comp.bom_key, 1)
+                    raw_delta = (target_price - comp.unit_price_cny) * cnt * qty
+                    target_key = act.target_lcsc.upper()
+                    consolidates = bool(existing_lcsc_bom_keys.get(target_key, set()) - {comp.bom_key})
+                    if mode == "economic":
+                        feeder_delta = (
+                            (rules.economic_extended_feeder_fee - rules.economic_basic_feeder_fee)
+                            if comp.part_class in ("extended", "unknown")
+                            else 0.0
+                        )
+                    else:
+                        if consolidates:
+                            feeder_delta = (
+                                rules.standard_extended_feeder_fee
+                                if comp.part_class in ("extended", "unknown")
+                                else rules.standard_basic_feeder_fee
+                            )
+                        else:
+                            feeder_delta = (
+                                (rules.standard_extended_feeder_fee - rules.standard_basic_feeder_fee)
+                                if comp.part_class in ("extended", "unknown")
+                                else 0.0
+                            )
+                    if feeder_delta - raw_delta < -1e-9:
+                        updated.append(comp)
+                        continue
             updated.append(
                 ComponentRecord(
                     **{
@@ -197,6 +244,61 @@ def _apply_actions_to_components(
     return updated, dnp_des
 
 
+def _evaluate_mode_aware_side_matrix(
+    working: List[ComponentRecord],
+    actions: List[OptimizationAction],
+    allowed_tiers: Set[str],
+    catalog: PartCatalog,
+    qty: int,
+    rules: SmtRuleConfig,
+    board_area_cm2: Optional[float],
+    is_jlceda_design: bool,
+) -> Tuple[CostBreakdown, CostBreakdown, Dict[str, Dict[str, object]]]:
+    """Evaluate Economic and Standard costs with mode-specific monotonic action filtering."""
+    econ_comps, econ_dnp = _apply_actions_to_components(
+        working, actions, allowed_tiers, catalog, mode="economic", rules=rules, qty=qty
+    )
+    std_comps, std_dnp = _apply_actions_to_components(
+        working, actions, allowed_tiers, catalog, mode="standard", rules=rules, qty=qty
+    )
+    econ_m = evaluate_assembly_side_matrix(
+        econ_comps,
+        qty=qty,
+        rules=rules,
+        dnp_designators=econ_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    std_m = evaluate_assembly_side_matrix(
+        std_comps,
+        qty=qty,
+        rules=rules,
+        dnp_designators=std_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    combined: Dict[str, Dict[str, object]] = {}
+    for sk in ("top_only", "bottom_only", "both"):
+        econ_cb: CostBreakdown = econ_m[sk]["economic"]
+        std_cb: CostBreakdown = std_m[sk]["standard"]
+        best_mode, best_total = choose_optimal_mode(econ_cb, std_cb)
+        src = econ_m[sk] if best_mode == "economic" else std_m[sk]
+        best_cb = econ_cb if best_mode == "economic" else std_cb
+        combined[sk] = {
+            "assembly_side": sk,
+            "best_mode": best_mode,
+            "best_total": best_total,
+            "best_breakdown": best_cb,
+            "economic": econ_cb,
+            "standard": std_cb,
+            "assembled_smd_count": src["assembled_smd_count"],
+            "other_side_unhand_solderable": src["other_side_unhand_solderable"],
+            "practical": src["practical"],
+            "impractical_reason": src["impractical_reason"],
+        }
+    return combined["both"]["economic"], combined["both"]["standard"], combined
+
+
 def build_optimization_plan(
     components: List[ComponentRecord],
     qty: int = 5,
@@ -215,35 +317,66 @@ def build_optimization_plan(
 
     sensitivities: Dict[str, NetSensitivity] = analyze_circuit_context(working)
 
-    # Baseline cost
-    base_e = evaluate_process_and_cost(
+    # Baseline side matrix (also reveals whether ANY practical side is Economic-eligible!)
+    base_side_m = evaluate_assembly_side_matrix(
         working,
         qty=qty,
-        mode="economic",
         rules=rules,
         board_area_cm2=board_area_cm2,
         is_jlceda_design=is_jlceda_design,
     )
-    base_s = evaluate_process_and_cost(
-        working,
-        qty=qty,
-        mode="standard",
-        rules=rules,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
+    base_e = base_side_m["both"]["economic"]
+    base_s = base_side_m["both"]["standard"]
     base_mode, base_total = choose_optimal_mode(base_e, base_s)
+
+    # Check if any practical side (even after plugin DNP) can run Economic SMT.
+    # If the board has 0201 / fine-pitch <=0.40mm on all practical sides, it is strictly Standard-only
+    # where Basic & Extended share the same ¥8 feeder fee, so replacements only save on unit-price delta!
+    econ_check_m = evaluate_assembly_side_matrix(
+        working,
+        qty=qty,
+        rules=rules,
+        exclude_plugins=allow_plugin_dnp,
+        board_area_cm2=board_area_cm2,
+        is_jlceda_design=is_jlceda_design,
+    )
+    any_practical_economic = any(
+        bool(entry["practical"]) and bool(entry["economic"].eligible)
+        for entry in econ_check_m.values()
+    )
 
     # Group BOM components atomically by bom_key (feeder fees are charged per unique BOM type!)
     groups: Dict[str, List[ComponentRecord]] = {}
+    existing_lcsc_designators: Dict[str, List[str]] = {}
     for c in working:
         if not c.add_into_bom:
             continue
         groups.setdefault(c.bom_key, []).append(c)
+        if c.lcsc_id:
+            existing_lcsc_designators.setdefault(c.lcsc_id.upper(), []).append(c.designator)
 
     actions: List[OptimizationAction] = []
-    # Nominal feeder fee saving for replacing 1 extended BOM type under economic mode
-    econ_ext_fee = rules.economic_extended_feeder_fee
+    # Effective feeder-fee saving for replacing 1 Extended BOM type with Basic
+    eff_replace_feeder_save = (
+        (rules.economic_extended_feeder_fee - rules.economic_basic_feeder_fee)
+        if any_practical_economic
+        else (rules.standard_extended_feeder_fee - rules.standard_basic_feeder_fee)
+    )
+    eff_dnp_feeder_save_ext = (
+        rules.economic_extended_feeder_fee
+        if any_practical_economic
+        else rules.standard_extended_feeder_fee
+    )
+    eff_dnp_feeder_save_basic = (
+        rules.economic_basic_feeder_fee
+        if any_practical_economic
+        else rules.standard_basic_feeder_fee
+    )
+    eff_plugin_joint_fee = (
+        rules.economic_plugin_joint_fee
+        if any_practical_economic
+        else rules.standard_plugin_joint_fee
+    )
 
     for bom_key, group in groups.items():
         rep = group[0]
@@ -254,10 +387,13 @@ def build_optimization_plan(
         if rep.mount_type == "plugin":
             if allow_plugin_dnp:
                 plugin_joints = sum(c.pin_count for c in group)
-                joint_save = round(plugin_joints * qty * rules.economic_plugin_joint_fee, 2)
+                joint_save = round(plugin_joints * qty * eff_plugin_joint_fee, 2)
                 feeder_save = (
-                    econ_ext_fee if rep.part_class in ("extended", "unknown") else 0.0
+                    eff_dnp_feeder_save_ext
+                    if rep.part_class in ("extended", "unknown")
+                    else eff_dnp_feeder_save_basic
                 )
+                part_save = round((rep.unit_price_cny or 0.0) * len(group) * qty, 2)
                 reasons = [
                     "直插/插件器件适合手焊，移出 SMT BOM（DNP）可省换料费与插件焊点费",
                 ]
@@ -275,7 +411,7 @@ def build_optimization_plan(
                         original_class=rep.part_class,
                         original_stock=rep.stock_count,
                         estimated_feeder_saving_cny=feeder_save,
-                        estimated_net_saving_cny=round(feeder_save + joint_save, 2),
+                        estimated_net_saving_cny=round(feeder_save + joint_save + part_save, 2),
                         reasons=reasons,
                     )
                 )
@@ -380,9 +516,9 @@ def build_optimization_plan(
                         target_mpn=entry.mpn,
                         target_class=entry.part_class,
                         target_stock=entry.stock_count,
-                        estimated_feeder_saving_cny=econ_ext_fee,
+                        estimated_feeder_saving_cny=eff_replace_feeder_save,
                         estimated_price_delta_cny=est_price,
-                        estimated_net_saving_cny=round(econ_ext_fee - est_price, 2),
+                        estimated_net_saving_cny=round(eff_replace_feeder_save - est_price, 2),
                         reasons=[
                             f"缺失 C 编号自动选型：按 {pkg_norm} {rep.value or rep.comment} 匹配高库存基础库 {entry.lcsc_id}（现货 {entry.stock_count}），确认后可免扩展换料费并直接打通 SMT 下单"
                         ],
@@ -470,8 +606,8 @@ def build_optimization_plan(
         # Case D: Extended, Unknown, or Zero-Stock SMD -> evaluate Basic candidates across ALL instances in group!
         raw_candidates: List[CatalogEntry] = cat_db.find_candidates_for_component(rep)
         rejected: List[RejectedCandidate] = []
-        best_green: Optional[Tuple[CatalogEntry, List[str], float, float]] = None
-        best_yellow: Optional[Tuple[CatalogEntry, List[str], float, float]] = None
+        best_green: Optional[Tuple[CatalogEntry, List[str], float, float, float]] = None
+        best_yellow: Optional[Tuple[CatalogEntry, List[str], float, float, float]] = None
 
         for entry in raw_candidates:
             cand = entry.to_candidate(fallback_footprint=rep.footprint)
@@ -507,34 +643,58 @@ def build_optimization_plan(
                 )
                 continue
 
-            # Economic net-saving calculation at target qty
-            feeder_save = econ_ext_fee if rep.part_class in ("extended", "unknown") else 0.0
-            price_delta = 0.0
+            # Mode-aware net-saving calculation at target qty (including BOM consolidation feeder-slot savings!)
+            consolidates_into = [
+                d for d in existing_lcsc_designators.get(entry.lcsc_id.upper(), []) if d not in des_list
+            ]
+            if consolidates_into:
+                feeder_save = (
+                    eff_dnp_feeder_save_ext
+                    if rep.part_class in ("extended", "unknown")
+                    else eff_dnp_feeder_save_basic
+                )
+                group_notes.append(
+                    f"与 {', '.join(consolidates_into[:3])} 并料至 {entry.lcsc_id}，额外省 1 个换料位（¥{feeder_save:g}）"
+                )
+            else:
+                feeder_save = eff_replace_feeder_save if rep.part_class in ("extended", "unknown") else 0.0
+            raw_price_delta = 0.0
             if rep.unit_price_cny is not None and entry.unit_price_cny is not None:
-                price_delta = round((entry.unit_price_cny - rep.unit_price_cny) * len(group) * qty, 2)
-            net_saving = round(feeder_save - price_delta, 2)
+                raw_price_delta = (entry.unit_price_cny - rep.unit_price_cny) * len(group) * qty
+            price_delta = round(raw_price_delta, 2)
+            raw_net_saving = feeder_save - raw_price_delta
+            net_saving = round(raw_net_saving, 2)
 
-            # Skip replacement if it loses money at high qty AND original is in stock
-            if not is_zero_stock and net_saving <= 0.0:
+            # Skip replacement if it loses money OR saves less than min_action_saving_cny (avoid schematic churn for pennies!)
+            min_save = max(0.0, float(rules.min_action_saving_cny))
+            if not is_zero_stock and (raw_net_saving <= 0.0 or raw_net_saving < min_save):
+                if raw_net_saving <= 0.0:
+                    reason_cost = (
+                        f"{qty} 片时不划算：元器件价差 +¥{price_delta:.2f} 超过换料费节省 ¥{feeder_save:.2f}"
+                        if any_practical_economic
+                        else f"标准型基础/扩展换料费相同（¥{rules.standard_basic_feeder_fee:g}），候选单价不低于原件（价差 +¥{price_delta:.2f}），不划算"
+                    )
+                else:
+                    reason_cost = (
+                        f"微利替换不划算：净省仅 ¥{net_saving:.2f}（低于最小改动阈值 ¥{min_save:.2f}），避免为几分钱改动原理图与 BOM"
+                    )
                 rejected.append(
                     RejectedCandidate(
                         lcsc_id=entry.lcsc_id,
                         mpn=entry.mpn,
-                        violations=[
-                            f"{qty} 片时不划算：元器件价差 +¥{price_delta:.2f} 超过换料费节省 ¥{feeder_save:.2f}"
-                        ],
+                        violations=[reason_cost],
                     )
                 )
                 continue
 
             if group_tier == "green" and best_green is None:
-                best_green = (entry, group_notes, price_delta, net_saving)
+                best_green = (entry, group_notes, price_delta, net_saving, feeder_save)
             elif group_tier == "yellow" and best_yellow is None:
-                best_yellow = (entry, group_notes, price_delta, net_saving)
+                best_yellow = (entry, group_notes, price_delta, net_saving, feeder_save)
 
         chosen = best_green or best_yellow
         if chosen is not None:
-            entry, notes, price_delta, net_saving = chosen
+            entry, notes, price_delta, net_saving, chosen_feeder_save = chosen
             tier = "green" if best_green is not None else "yellow"
             reasons = list(notes)
             if is_zero_stock:
@@ -554,7 +714,7 @@ def build_optimization_plan(
                     target_mpn=entry.mpn,
                     target_class=entry.part_class,
                     target_stock=entry.stock_count,
-                    estimated_feeder_saving_cny=econ_ext_fee if rep.part_class != "basic" else 0.0,
+                    estimated_feeder_saving_cny=chosen_feeder_save,
                     estimated_price_delta_cny=price_delta,
                     estimated_net_saving_cny=net_saving,
                     reasons=reasons,
@@ -624,9 +784,14 @@ def build_optimization_plan(
                         "热敏电阻保护（NTC/PTC 感温器件）：严禁替换为普通固定阻值电阻，已自动保持原料"
                     ]
                 elif rejected:
-                    keep_reasons = [
-                        f"{qty} 片时保持原扩展料更划算：基础库替料价差高于换料费节省（反复打样可考虑整盘私有库 ¥5/种）"
-                    ]
+                    if any("微利替换" in v for r in rejected for v in r.violations):
+                        keep_reasons = [
+                            f"微利替换未默认应用（净省低于阈值 ¥{rules.min_action_saving_cny:.2f}），保持原扩展料以避免不必要的原理图/BOM 改动风险"
+                        ]
+                    else:
+                        keep_reasons = [
+                            f"{qty} 片时保持原扩展料更划算：基础库替料价差高于换料费节省（反复打样可考虑整盘私有库 ¥5/种）"
+                        ]
                 elif group_prot_reasons:
                     keep_reasons = [
                         f"专用/敏感扩展件保护：{'；'.join(group_prot_reasons[:2])}，无等价基础库替代，已自动保持原料"
@@ -653,73 +818,17 @@ def build_optimization_plan(
                     )
                 )
 
-    # Recompute exact cost breakdowns for Conservative (Green+Blue) and Full (Green+Yellow+Blue)
-    cons_comps, cons_dnp = _apply_actions_to_components(working, actions, {"green", "blue"}, cat_db)
-    cons_e = evaluate_process_and_cost(
-        cons_comps,
-        qty=qty,
-        mode="economic",
-        rules=rules,
-        dnp_designators=cons_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
-    cons_s = evaluate_process_and_cost(
-        cons_comps,
-        qty=qty,
-        mode="standard",
-        rules=rules,
-        dnp_designators=cons_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
+    # Recompute exact mode-aware cost breakdowns for Conservative (Green+Blue) and Full (Green+Yellow+Blue)
+    # Mode-aware filtering ensures after_full_total <= after_safe_total <= before_total on EVERY side & mode!
+    cons_e, cons_s, cons_side_m = _evaluate_mode_aware_side_matrix(
+        working, actions, {"green", "blue"}, cat_db, qty, rules, board_area_cm2, is_jlceda_design
     )
     cons_mode, cons_total = choose_optimal_mode(cons_e, cons_s)
 
-    full_comps, full_dnp = _apply_actions_to_components(working, actions, {"green", "yellow", "blue"}, cat_db)
-    full_e = evaluate_process_and_cost(
-        full_comps,
-        qty=qty,
-        mode="economic",
-        rules=rules,
-        dnp_designators=full_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
-    full_s = evaluate_process_and_cost(
-        full_comps,
-        qty=qty,
-        mode="standard",
-        rules=rules,
-        dnp_designators=full_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
+    full_e, full_s, full_side_m = _evaluate_mode_aware_side_matrix(
+        working, actions, {"green", "yellow", "blue"}, cat_db, qty, rules, board_area_cm2, is_jlceda_design
     )
     full_mode, full_total = choose_optimal_mode(full_e, full_s)
-
-    # Evaluate all 3 native JLC assembly-side options (只贴顶层 / 只贴底层 / 顶层+底层全贴) without altering PCB layout
-    base_side_m = evaluate_assembly_side_matrix(
-        working,
-        qty=qty,
-        rules=rules,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
-    cons_side_m = evaluate_assembly_side_matrix(
-        cons_comps,
-        qty=qty,
-        rules=rules,
-        dnp_designators=cons_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
-    full_side_m = evaluate_assembly_side_matrix(
-        full_comps,
-        qty=qty,
-        rules=rules,
-        dnp_designators=full_dnp,
-        board_area_cm2=board_area_cm2,
-        is_jlceda_design=is_jlceda_design,
-    )
     side_labels = {
         "top_only": "只贴顶层",
         "bottom_only": "只贴底层",
@@ -763,15 +872,23 @@ def build_optimization_plan(
     best_side_key = str(best_side_entry["assembly_side"])
     best_row = next(sc for sc in side_comparisons if sc.assembly_side == best_side_key)
     saving_vs_as_is = round(base_total - best_row.after_full_total, 2)
+    side_switch_saving = round(base_total - best_row.before_total, 2)
+    is_double_sided_board = base_e.smd_top_count > 0 and base_e.smd_bottom_count > 0
     manual_tail = (
         f"；另一面 {best_row.other_side_manual_count} 颗（{', '.join(best_row.other_side_manual_designators[:5])}）可手焊或评估翻面"
         if best_row.other_side_manual_count > 0
         else "；贴片全自动无需背面手焊"
     )
+    if is_double_sided_board and best_row.assembly_side != "both" and side_switch_saving > 0.0:
+        saving_clause = (
+            f"较原 BOM 原样下单 ¥{base_total:.2f} 共省 ¥{saving_vs_as_is:.2f}，"
+            f"其中改单面贴片省 ¥{side_switch_saving:.2f} + 替料/手焊省 ¥{best_row.after_full_saving:.2f}"
+        )
+    else:
+        saving_clause = f"较原 BOM 原样下单 ¥{base_total:.2f} 省 ¥{saving_vs_as_is:.2f}"
     rec_summary_text = (
         f"推荐「{best_row.label} + {mode_labels.get(best_row.after_full_mode, best_row.after_full_mode)}」："
-        f"绿+黄+蓝全量优化后预计 ¥{best_row.after_full_total:.2f}"
-        f"（较原双面全贴 ¥{base_total:.2f} 省 ¥{saving_vs_as_is:.2f}{manual_tail}）"
+        f"优化后预计 ¥{best_row.after_full_total:.2f}（{saving_clause}{manual_tail}）"
     )
     recommendation = RecommendationSummary(
         assembly_side=best_row.assembly_side,
@@ -785,6 +902,7 @@ def build_optimization_plan(
         saving_vs_same_side_cny=best_row.after_full_saving,
         other_side_manual_count=best_row.other_side_manual_count,
         other_side_manual_designators=list(best_row.other_side_manual_designators),
+        side_switch_saving_cny=side_switch_saving,
         summary=rec_summary_text,
     )
 

@@ -372,6 +372,38 @@ class TestCostEngine(unittest.TestCase):
                 parser.parse_args(["optimize", "--bom", "dummy.csv", "--qty", bad])
             self.assertNotEqual(ctx.exception.code, 0)
 
+    def test_fine_pitch_boundaries_and_soic16_hand_solderability(self) -> None:
+        from jlc_smt_saver.cost_engine import is_unhand_solderable
+
+        # 1) Leaded QFP-48 at 0.40mm pitch -> allowed in Economic (0.40 >= 0.40)
+        qfp40 = [ComponentRecord(designator="U1", lcsc_id="C1", footprint="LQFP-48_L7.0-W7.0-P0.40", mount_type="smd", part_class="extended", side="top", pin_count=48)]
+        self.assertTrue(evaluate_process_and_cost(qfp40, qty=5, mode="economic").eligible)
+
+        # 2) Leadless QFN-56 at 0.40mm pitch (RP2040) -> blocked in Economic, cleanly supported in Standard (0 warnings)
+        qfn40 = [ComponentRecord(designator="U1", lcsc_id="C2040", footprint="QFN-56_L7.0-W7.0-P0.40-BL-EP", mount_type="smd", part_class="extended", side="top", pin_count=56)]
+        self.assertFalse(evaluate_process_and_cost(qfn40, qty=5, mode="economic").eligible)
+        std_qfn40 = evaluate_process_and_cost(qfn40, qty=5, mode="standard")
+        self.assertTrue(std_qfn40.eligible)
+        self.assertFalse(any(w.code == "FINE_PITCH" for w in std_qfn40.warnings))
+
+        # 3) 0.35mm IC -> blocked in Economic, cleanly supported in Standard (0.35 >= 0.35, 0 FINE_PITCH warnings!)
+        ic35 = [ComponentRecord(designator="U1", lcsc_id="C2", footprint="TQFP-64_P0.35", mount_type="smd", part_class="extended", side="top", pin_count=64)]
+        self.assertFalse(evaluate_process_and_cost(ic35, qty=5, mode="economic").eligible)
+        std_35 = evaluate_process_and_cost(ic35, qty=5, mode="standard")
+        self.assertFalse(any(w.code == "FINE_PITCH" for w in std_35.warnings))
+
+        # 4) 0.30mm IC -> blocked in Economic AND warns in Standard (< 0.35mm)
+        ic30 = [ComponentRecord(designator="U1", lcsc_id="C3", footprint="QFN-24_P0.30", mount_type="smd", part_class="extended", side="top", pin_count=24)]
+        self.assertFalse(evaluate_process_and_cost(ic30, qty=5, mode="economic").eligible)
+        std_30 = evaluate_process_and_cost(ic30, qty=5, mode="standard")
+        self.assertTrue(any(w.code == "FINE_PITCH" for w in std_30.warnings))
+
+        # 5) SOIC-16 1.27mm coarse pitch is hand-solderable; QFN/ESP32/0201 are NOT
+        soic16 = ComponentRecord(designator="U4", footprint="SOIC-16_L9.9-W3.9-P1.27", mount_type="smd", pin_count=16)
+        self.assertFalse(is_unhand_solderable(soic16))
+        self.assertTrue(is_unhand_solderable(qfn40[0]))
+        self.assertTrue(is_unhand_solderable(ComponentRecord(designator="R2", footprint="R0201", mount_type="smd", pin_count=2)))
+
 
 if __name__ == "__main__":
     unittest.main()

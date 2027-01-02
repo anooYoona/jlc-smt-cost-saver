@@ -126,20 +126,29 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
             if _FEEDBACK_NET_RE.search(net):
                 if "FEEDBACK_DIVIDER" not in tags:
                     tags.append("FEEDBACK_DIVIDER")
-                lock_tol = True
-                reasons.append(f"连接反馈/基准网络 '{net}'（锁定 ±1% 精度）")
+                if prefix == "R":
+                    lock_tol = True
+                    reasons.append(f"连接反馈/基准网络 '{net}'（锁定 ±1% 精度）")
+                else:
+                    reasons.append(f"连接反馈/控制网络 '{net}'（电源控制/参考回路）")
 
             if _PROTOCOL_SET_NET_RE.search(net):
                 if "PD_OR_PROTOCOL_SET" not in tags:
                     tags.append("PD_OR_PROTOCOL_SET")
-                lock_tol = True
-                reasons.append(f"连接协议/电流设定网络 '{net}'（锁定精密阻值）")
+                if prefix == "R":
+                    lock_tol = True
+                    reasons.append(f"连接协议/电流设定网络 '{net}'（锁定精密阻值）")
+                else:
+                    reasons.append(f"连接协议/设定网络 '{net}'")
 
             if _CURRENT_SENSE_NET_RE.search(net):
                 if "CURRENT_SENSE" not in tags:
                     tags.append("CURRENT_SENSE")
-                lock_tol = True
-                reasons.append(f"连接电流采样网络 '{net}'（锁定精度与功率）")
+                if prefix == "R":
+                    lock_tol = True
+                    reasons.append(f"连接电流采样网络 '{net}'（锁定精度与功率）")
+                else:
+                    reasons.append(f"连接电流采样网络 '{net}'")
 
             if _XTAL_TIMING_NET_RE.search(net):
                 if "TIMING_OR_XTAL" not in tags:
@@ -168,11 +177,25 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
                 reasons.append(f"连接测温网络 '{net}'（热敏电阻严禁替换为普通固定电阻）")
 
         # If a component touches an unknown power rail (e.g. VIN / VIN2), NEVER invent a low voltage bound!
+        # Only fall back to board_max_rail_v for CAPACITORS on unnamed switching/power nets (never resistors/ICs or low-voltage FB/XTAL/NTC/USB nets!)
         touches_unknown_power = any(_UNKNOWN_POWER_NET_RE.search(n) for n in comp.nets)
+        is_low_voltage_signal_role = any(
+            t in tags
+            for t in (
+                "FEEDBACK_DIVIDER",
+                "TIMING_OR_XTAL",
+                "THERMISTOR_SENSOR",
+                "ESD_OR_USB_DATA",
+                "PD_OR_PROTOCOL_SET",
+                "CURRENT_SENSE",
+            )
+        )
         if touches_unknown_power:
             max_rail_v = None
         elif (
-            (max_rail_v is None or max_rail_v == 0.0)
+            prefix == "C"
+            and not is_low_voltage_signal_role
+            and (max_rail_v is None or max_rail_v == 0.0)
             and has_unknown_non_gnd
             and comp.nets
             and board_max_rail_v
@@ -188,15 +211,23 @@ def analyze_circuit_context(components: List[ComponentRecord]) -> Dict[str, NetS
 
         if max_rail_v is not None and max_rail_v >= 9.0:
             tags.append("HIGH_VOLTAGE_RAIL")
-            # Enforce >= 1.5x derating floor AND never below original part rating
-            derated_floor = round(max_rail_v * 1.5, 2)
-            if comp.voltage_rating_v is not None:
-                min_req_v = max(derated_floor, comp.voltage_rating_v)
+            if prefix == "C":
+                # Enforce >= 1.5x derating floor AND never below original part rating for capacitors
+                derated_floor = round(max_rail_v * 1.5, 2)
+                if comp.voltage_rating_v is not None and comp.voltage_rating_v > derated_floor:
+                    min_req_v = comp.voltage_rating_v
+                    reasons.append(
+                        f"高压电源轨（~{max_rail_v:g}V）电容安全底线 >= {derated_floor:g}V（1.5×轨压），且默认不低于原件 {comp.voltage_rating_v:g}V"
+                    )
+                else:
+                    min_req_v = derated_floor
+                    reasons.append(
+                        f"高压电源轨（~{max_rail_v:g}V）电容安全底线 >= {min_req_v:g}V（1.5×轨压）"
+                    )
             else:
-                min_req_v = derated_floor
-            reasons.append(
-                f"高压电源轨（~{max_rail_v:g}V）要求耐压 >= {min_req_v:g}V"
-            )
+                reasons.append(
+                    f"连接高压电源轨（~{max_rail_v:g}V），涉及耐压与功率路径，禁止未经核验替换"
+                )
         elif comp.voltage_rating_v is not None and prefix == "C":
             min_req_v = comp.voltage_rating_v
 
@@ -304,8 +335,9 @@ def validate_replacement_candidate(
         else:
             cand_v = candidate.voltage_rating_v
             if hard_floor_v is not None and cand_v < hard_floor_v:
+                orig_tail = f"；原件 {orig_v:g}V" if orig_v is not None else ""
                 violations.append(
-                    f"耐压降额红线拦截：候选 {cand_v:g}V 低于安全底线 {hard_floor_v:g}V（轨压约 {rail_v:g}V）"
+                    f"耐压降额红线拦截：候选 {cand_v:g}V 低于安全底线 {hard_floor_v:g}V（1.5×~{rail_v:g}V 轨压{orig_tail}）"
                 )
             elif orig_v is not None and cand_v < orig_v:
                 # Allow context-verified safe derating ONLY when rail voltage is known

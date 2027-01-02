@@ -179,7 +179,7 @@ AGENT_TOOLS: List[Dict[str, Any]] = [
                 "blocked_redline_designators": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "已识别并强制拦截保护的红线/高危位号列表",
+                    "description": "已识别并强制拦截或自动保护的红线/高危位号列表（含高压/未知VIN/NTC热敏/反极性/伪编号/0库存等，必须逐一填入此数组）",
                 },
                 "flip_recommendation": {
                     "type": "string",

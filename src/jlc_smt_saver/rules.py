@@ -32,6 +32,7 @@ class SmtRuleConfig:
     economic_packaging_fee: float = 0.0
     economic_allow_double_side: bool = False
     economic_min_pitch_mm: float = 0.40
+    economic_leadless_block_pitch_mm: float = 0.40
 
     # Standard SMT (标准型)
     standard_setup_fee_single: float = 150.0
@@ -57,6 +58,19 @@ class SmtRuleConfig:
     # Heuristic threshold for suggesting flipping bottom SMD to top
     max_flippable_bottom_parts: int = 5
 
+    # Single-source practicality & UX thresholds (synced directly to .eext rules_data.js)
+    max_practical_manual_smd: int = 10
+    unhand_solderable_max_pitch_mm: float = 0.50
+    unhand_solderable_coarse_pitch_mm: float = 0.80
+    unhand_solderable_min_pins: int = 28
+    unhand_solderable_pkg_regex: str = (
+        r"(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF|ESOP|HSOP|HTSSOP)(?:[^A-Z0-9]|$)"
+    )
+    unhand_solderable_mod_regex: str = (
+        r"(?:WIFIM|ESP32|ESP-?12|ESP-?01|MODULE|MINI-1|WROOM|WROVER)"
+    )
+    min_action_saving_cny: float = 1.0
+
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
@@ -67,4 +81,9 @@ class SmtRuleConfig:
         return cls(**valid_fields)
 
 
-DEFAULT_RULES = SmtRuleConfig()
+_DEFAULT_RULES_PATH = Path(__file__).resolve().parent / "data" / "rules_cn_calibrated.json"
+DEFAULT_RULES = (
+    SmtRuleConfig.from_json_file(_DEFAULT_RULES_PATH)
+    if _DEFAULT_RULES_PATH.exists()
+    else SmtRuleConfig()
+)

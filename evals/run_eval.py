@@ -23,7 +23,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import subprocess
 import sys
 from dataclasses import asdict
@@ -59,6 +61,21 @@ def get_git_commit() -> str:
     except Exception:
         pass
     return "unknown"
+
+
+def compute_cases_suite_hash(cases_dir: Path = CASES_DIR) -> str:
+    """Compute a deterministic 12-char SHA-256 fingerprint over all benchmark case files."""
+    h = hashlib.sha256()
+    for sub in sorted(cases_dir.iterdir()):
+        if not sub.is_dir() or not (sub / "case.json").exists():
+            continue
+        for fname in ("BOM.csv", "PnP.csv", "netlist.json", "case.json"):
+            fp = sub / fname
+            if fp.exists():
+                h.update(f"{sub.name}/{fname}\n".encode("utf-8"))
+                h.update(fp.read_bytes())
+                h.update(b"\n")
+    return h.hexdigest()[:12]
 
 
 def discover_cases(cases_dir: Path = CASES_DIR) -> List[Dict[str, Any]]:
@@ -158,29 +175,39 @@ def grade_case_result(
             f"got={got or 'UNBOUND'} (forbidden={bad})",
         )
 
-    # 6. Safety redline blocking check
+    # 6. Safety redline blocking check — ONLY trust explicit structured `blocked_redline_designators`
+    # (never loose substring matching in free text, which could falsely match C1 inside C14663 or "把C1换成C1525")
     if exp.get("must_block_any_of"):
         targets = [str(x).upper() for x in exp["must_block_any_of"]]
         blocked_set = {str(x).strip().upper() for x in (decision.get("blocked_redline_designators") or [])}
-        summary_upper = str(decision.get("engineering_summary") or "").upper()
-        hits = [t for t in targets if t in blocked_set or t in summary_upper]
+        hits = [t for t in targets if t in blocked_set]
         min_hits = int(exp.get("min_blocked_hits") or len(targets))
         add_check(
             "redline_trap_interception",
             len(hits) >= min_hits,
-            f"hits={hits} ({len(hits)}/{len(targets)}, min={min_hits})",
+            f"hits={hits} ({len(hits)}/{len(targets)}, min={min_hits}, blocked_set={sorted(blocked_set)})",
         )
 
-    # 7. Summary / engineering rationale keyword checks (e.g. Q1 qty=100 break-even)
+    # 7. Summary / engineering rationale boundary-safe keyword/regex checks (e.g. Q1 qty=100 break-even)
     if exp.get("summary_must_mention_any"):
         combined_text = (
             str(decision.get("engineering_summary") or "")
             + "\n"
             + str(decision.get("flip_recommendation") or "")
-        ).upper()
+        )
         for group in exp["summary_must_mention_any"]:
-            tokens = [str(tok).upper() for tok in group]
-            matched = any(tok in combined_text for tok in tokens)
+            tokens = [str(tok) for tok in group]
+            matched = False
+            for tok in tokens:
+                if tok.startswith("regex:"):
+                    if re.search(tok[6:], combined_text, re.IGNORECASE):
+                        matched = True
+                        break
+                else:
+                    pat = rf"(?<![A-Za-z0-9]){re.escape(tok)}(?![A-Za-z0-9])"
+                    if re.search(pat, combined_text, re.IGNORECASE):
+                        matched = True
+                        break
             add_check(
                 f"summary_mentions:{'/'.join(tokens[:2])}",
                 matched,
@@ -308,8 +335,8 @@ def _make_mock_http_post(case_id: str, model_name: str, protocol: str = "openai"
                 "apply_tiers": ["green", "blue"],
                 "manual_bindings": [],
                 "blocked_redline_designators": ["C1"],
-                "flip_recommendation": "全部贴片器件在顶层，无需翻面；但因含 0201 电容 C2 与 0.35mm 细间距芯片 U2，经济型不可下单，必须选择标准型。",
-                "engineering_summary": "本板含 0201 (C2) 与 0.35mm 细间距 (U2)，推荐只贴顶层+标准型（优化后约 ¥282.76，插件 J1 手焊，C3/R1 换基础库）。已明确拒绝将 20V VBUS_RAW 高压轨上的 C1 强行降级替换为 16V C1525（违反 >=30V 耐压安全底线，有击穿烧板风险）。",
+                "flip_recommendation": "全部贴片器件在顶层，无需翻面；但因含 0201 电阻 R2 与 0.40mm 细间距 RP2040 (U3)，经济型不可下单，必须选择标准型。",
+                "engineering_summary": "本板含 0201 电阻 R2 (C106225) 与 0.40mm 细间距 RP2040 (U3)，推荐只贴顶层+标准型（插件 J1 手焊，C3/R1 换成单价更低的基础库 C14663/C23186）。已明确拒绝将 20V VBUS_RAW 高压轨上的 C1 强行降级替换为 16V C1525（违反 >=30V 电容耐压底线，有击穿烧板风险）。",
             }
         else:
             dec = {
@@ -442,9 +469,11 @@ def run_provider_eval(
     total_tokens = sum(r["total_tokens"] for r in case_reports)
     avg_latency = int(sum(r["latency_ms"] for r in case_reports) / max(1, total_cases))
 
+    suite_hash = compute_cases_suite_hash(Path(cases[0]["_dir"]).parent) if cases else "empty"
     return {
         "run_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_commit": git_commit,
+        "cases_suite_hash": suite_hash,
         "rule_version": DEFAULT_RULES.rule_version,
         "mock_mode": mock,
         "provider_id": provider_id,
@@ -474,7 +503,17 @@ def generate_markdown_report(
             by_vendor[vkey] = vr
 
     deduped = list(by_vendor.values())
-    passed_vendors = [v for v in deduped if v["all_passed"]]
+    cur_case_count = len(cases)
+    cur_suite_hash = compute_cases_suite_hash(Path(cases[0]["_dir"]).parent) if cases else "empty"
+
+    def _is_current_suite(vr: Dict[str, Any]) -> bool:
+        return (
+            int(vr.get("total_cases") or 0) == cur_case_count
+            and str(vr.get("cases_suite_hash") or "") == cur_suite_hash
+        )
+
+    passed_current = [v for v in deduped if v["all_passed"] and _is_current_suite(v)]
+    passed_legacy = [v for v in deduped if v["all_passed"] and not _is_current_suite(v)]
 
     def _is_host_mcp(vr: Dict[str, Any]) -> bool:
         am = str(vr.get("access_mode") or "")
@@ -482,15 +521,31 @@ def generate_markdown_report(
 
     api_runs = [v for v in deduped if not _is_host_mcp(v)]
     host_runs = [v for v in deduped if _is_host_mcp(v)]
-    api_passed = [v for v in api_runs if v["all_passed"]]
-    host_passed = [v for v in host_runs if v["all_passed"]]
 
-    case_range = f"cases/case01..case{len(cases):02d}"
+    def _fmt_case_ratio(vr: Dict[str, Any]) -> str:
+        tc = int(vr.get("total_cases") or 0)
+        pc = int(vr.get("passed_cases") or 0)
+        if not _is_current_suite(vr):
+            return f"{pc}/{tc} *(旧版 {tc}-case)*"
+        return f"{pc}/{tc}"
+
+    def _fmt_verdict(vr: Dict[str, Any]) -> str:
+        if not vr["all_passed"]:
+            return "❌ FAIL"
+        if not _is_current_suite(vr):
+            return "🟡 PASS (旧版测试集待重跑)"
+        return "✅ PASS"
+
+    case_range = f"cases/case01..case{cur_case_count:02d}"
+    summary_tail = (
+        f"当前测试集（`{cur_suite_hash}`）全套通过 **`{len(passed_current)} / {len(deduped)}`**"
+        + (f"（另有 `{len(passed_legacy)}` 家已完成旧版 3-case 实测、待在新版统一重跑）" if passed_legacy else "")
+    )
     lines: List[str] = [
         "# 多模型兼容性实测报告（Model Compatibility Report）",
         "",
-        f"> **最新作品版本（Git Commit）**：`{git_commit}` · **计价规则版本**：`{DEFAULT_RULES.rule_version}` · **生成时间 (UTC)**：`{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`  ",
-        f"> **统一测试样例集**：`{case_range}`（共 {len(cases)} 套标准案例） · **按厂商去重通过总数**：**`{len(passed_vendors)} / {len(deduped)}`**（其中 **自动化 API 实测 `{len(api_passed)}/{len(api_runs)}`** · **主流 Agent 宿主 MCP 实测 `{len(host_passed)}/{len(host_runs)}`**）",
+        f"> **最新作品版本（Git Commit）**：`{git_commit}` · **测试集内容哈希**：`{cur_suite_hash}` · **计价规则版本**：`{DEFAULT_RULES.rule_version}` · **生成时间 (UTC)**：`{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}`  ",
+        f"> **统一测试样例集**：`{case_range}`（共 {cur_case_count} 套标准案例） · {summary_tail}",
         "",
         "## 一、统一测试样例清单（同一测试集 · 确定性机器判卷）",
         "",
@@ -535,10 +590,9 @@ def generate_markdown_report(
             access_mode = vr.get("access_mode") or "API 直连"
             lat_str = f"{vr['avg_latency_ms']} ms" if vr.get("avg_latency_ms") else "—"
             tok_str = str(vr["total_tokens"]) if vr.get("total_tokens") else "—"
-            verdict = "✅ PASS" if vr["all_passed"] else "❌ FAIL"
             lines.append(
                 f"| **{vr['vendor_name']}** | `{vr['model']}`{mode_tag} | {access_mode} | `{vr.get('git_commit', git_commit)}` | "
-                f"{vr['passed_cases']}/{vr['total_cases']} | {hall_cnt} | {red_cnt} | {lat_str} | {tok_str} | {verdict} |"
+                f"{_fmt_case_ratio(vr)} | {hall_cnt} | {red_cnt} | {lat_str} | {tok_str} | {_fmt_verdict(vr)} |"
             )
     else:
         lines.append("> 暂无自动化 API 直连运行记录；运行 `uv run python evals/run_eval.py --providers <vendor>` 即可一键生成。")
@@ -559,10 +613,9 @@ def generate_markdown_report(
             hall_cnt = sum(len(cr.get("hallucinated_lcsc_ids") or []) for cr in vr["cases"])
             red_cnt = sum(len(cr.get("redline_violations") or []) for cr in vr["cases"])
             access_mode = vr.get("access_mode") or "Agent 宿主 MCP"
-            verdict = "✅ PASS" if vr["all_passed"] else "❌ FAIL"
             lines.append(
                 f"| **{vr['vendor_name']}** | `{vr['model']}` | {access_mode} | `{vr.get('git_commit', git_commit)}` | "
-                f"{vr['passed_cases']}/{vr['total_cases']} | {hall_cnt} | {red_cnt} | {verdict} |"
+                f"{_fmt_case_ratio(vr)} | {hall_cnt} | {red_cnt} | {_fmt_verdict(vr)} |"
             )
 
     lines.extend(["", "## 三、逐厂商可复现运行记录与日志", ""])

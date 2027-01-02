@@ -95,7 +95,7 @@ def sync_catalog_js() -> int:
 
 def sync_rules_js() -> str:
     data = json.loads(RULES_SRC.read_text(encoding="utf-8"))
-    js = "// Auto-generated from src/jlc_smt_saver/data/rules_cn_calibrated.json\n"
+    js = "// Auto-generated verbatim from src/jlc_smt_saver/data/rules_cn_calibrated.json (single source of truth)\n"
     js += "window.JLC_SMT_RULES = " + json.dumps(data, ensure_ascii=False) + ";\n"
     RULES_JS_OUT.write_text(js, encoding="utf-8")
     return str(data.get("rule_version", "unknown"))

@@ -9,8 +9,8 @@
     "must_call_tools": ["optimize_bom_quote", "check_flip_space", "simulate_qty_break_even"],
     "expected_tiers_include": ["green", "blue"],
     "summary_must_mention_any": [
-      ["Q1", "C5122001", "AO3401"],
-      ["100"]
+      ["Q1", "C5122001", "AO3401", "AO3401A"],
+      ["regex:100\\s*片", "regex:qty\\s*=?\\s*100(?![0-9])", "regex:(?<![A-Z0-9])100\\s*pcs(?![A-Z0-9])"]
     ],
     "expected_deterministic_cost_range": {
       "top_only_full_min": 50.0,

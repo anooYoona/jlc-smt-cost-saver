@@ -11,37 +11,43 @@ from .rules import DEFAULT_RULES, SmtRuleConfig
 _FINE_PKG_RE = re.compile(r"(?:^|[^0-9])(01005|0201)(?:[^0-9]|$)", re.IGNORECASE)
 _PITCH_RE = re.compile(r"(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])", re.IGNORECASE)
 _BGA_RE = re.compile(r"\b(?:BGA|WLCSP|LGA|CSP)\b", re.IGNORECASE)
+_LEADLESS_FINE_RE = re.compile(
+    r"(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF)(?:[^A-Z0-9]|$)",
+    re.IGNORECASE,
+)
 _THERMAL_TAB_3PIN_RE = re.compile(r"(?:SOT-?89(?:-3)?|SOT-?223|TO-?252|DPAK)", re.IGNORECASE)
 _EXPOSED_PAD_IC_RE = re.compile(r"(?:ESOP|HSOP|HTSSOP|QFN|DFN)[-_]?(\d+)(?:$|[^0-9])", re.IGNORECASE)
-_UNHAND_SOLDERABLE_PKG_RE = re.compile(
-    r"(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF|ESOP|HSOP|HTSSOP)(?:[^A-Z0-9]|$)",
-    re.IGNORECASE,
-)
-_UNHAND_SOLDERABLE_MOD_RE = re.compile(
-    r"(?:WIFIM|ESP32|ESP-?12|ESP-?01|MODULE|MINI-1|WROOM|WROVER)",
-    re.IGNORECASE,
-)
-_MAX_PRACTICAL_MANUAL_SMD = 10
 
 
-def is_unhand_solderable(comp: ComponentRecord) -> bool:
-    """Return True if an SMD component is impractical to hand-solder during prototyping."""
+def is_unhand_solderable(
+    comp: ComponentRecord,
+    rules: SmtRuleConfig = DEFAULT_RULES,
+) -> bool:
+    """Return True if an SMD component is impractical to hand-solder during prototyping.
+
+    Driven entirely by `rules` (single source of truth shared with `.eext` `rules_data.js`).
+    Explicitly coarse-pitch leaded packages (e.g. SOIC-16 P1.27) remain hand-solderable.
+    """
     if comp.mount_type == "plugin":
         return False
     fp = comp.footprint or ""
     blob = f"{fp} {comp.mpn} {comp.comment}"
     if _FINE_PKG_RE.search(fp):
         return True
-    if _UNHAND_SOLDERABLE_PKG_RE.search(fp):
+    if re.search(rules.unhand_solderable_pkg_regex, fp, re.IGNORECASE):
         return True
-    if _UNHAND_SOLDERABLE_MOD_RE.search(blob):
+    if re.search(rules.unhand_solderable_mod_regex, blob, re.IGNORECASE):
         return True
     if "EP" in re.split(r"[^A-Z0-9]+", fp.upper()):
         return True
     pitch = _extract_pitch_mm(fp)
-    if pitch is not None and pitch <= 0.50:
-        return True
-    if comp.pin_count >= 16:
+    if pitch is not None:
+        if pitch <= rules.unhand_solderable_max_pitch_mm:
+            return True
+        # Coarse leaded packages like SOIC-16 (P1.27) are easily hand-solderable
+        if pitch >= rules.unhand_solderable_coarse_pitch_mm:
+            return False
+    if comp.pin_count >= rules.unhand_solderable_min_pins:
         return True
     return False
 
@@ -50,6 +56,7 @@ def assess_side_practicality(
     assembly_side: str,
     components: List[ComponentRecord],
     breakdown: CostBreakdown,
+    rules: SmtRuleConfig = DEFAULT_RULES,
 ) -> Tuple[int, List[str], bool, str]:
     """Evaluate whether a native JLC assembly-side option is practically buildable.
 
@@ -69,7 +76,7 @@ def assess_side_practicality(
     other_unhand = [
         d
         for d in breakdown.other_side_manual_designators
-        if d in by_des and is_unhand_solderable(by_des[d])
+        if d in by_des and is_unhand_solderable(by_des[d], rules=rules)
     ]
     if other_unhand:
         preview = ", ".join(other_unhand[:5])
@@ -87,7 +94,7 @@ def assess_side_practicality(
             False,
             f"本面仅 {assembled_smd_count} 颗贴片，却需手焊另一面 {breakdown.other_side_manual_count} 颗，得不偿失",
         )
-    if breakdown.other_side_manual_count > _MAX_PRACTICAL_MANUAL_SMD:
+    if breakdown.other_side_manual_count > rules.max_practical_manual_smd:
         return (
             assembled_smd_count,
             [],
@@ -201,19 +208,34 @@ def evaluate_process_and_cost(
             )
         )
 
+    # Fine-pitch check aligned with official domestic JLC SMT capability:
+    # - Economic supports leaded ICs >= 0.40mm, blocks < 0.40mm AND blocks leadless QFN/DFN/BGA <= 0.40mm
+    # - Standard supports >= 0.35mm cleanly, warns only strictly < 0.35mm
     min_pitch = rules.economic_min_pitch_mm if mode == "economic" else rules.standard_min_pitch_mm
     fine_pitch_des = []
     for c in active_comps:
         p = _extract_pitch_mm(c.footprint)
-        if p is not None and p <= min_pitch:
-            fine_pitch_des.append(c.designator)
+        if p is None:
+            continue
+        if mode == "economic":
+            is_leadless = bool(_LEADLESS_FINE_RE.search(c.footprint or ""))
+            if p < min_pitch or (is_leadless and p <= rules.economic_leadless_block_pitch_mm):
+                fine_pitch_des.append(c.designator)
+        else:
+            if p < min_pitch:
+                fine_pitch_des.append(c.designator)
     if fine_pitch_des:
         sev = "blocker" if mode == "economic" else "warning"
+        msg = (
+            f"检测到超经济型能力细间距封装（<{min_pitch:g}mm 或无引脚 QFN/BGA <={rules.economic_leadless_block_pitch_mm:g}mm）：{', '.join(fine_pitch_des)}。"
+            if mode == "economic"
+            else f"检测到低于标准型常规下限（<{min_pitch:g}mm）的超细间距封装：{', '.join(fine_pitch_des)}。"
+        )
         issue = ProcessIssue(
             code="FINE_PITCH",
             severity=sev,
             designators=fine_pitch_des,
-            message=f"检测到细间距封装（<= {min_pitch:g}mm）：{', '.join(fine_pitch_des)}。",
+            message=msg,
             recommendation="请核对嘉立创 SMT 产线间距要求，或改用标准型 SMT。",
         )
         (blockers if sev == "blocker" else warnings).append(issue)
@@ -451,7 +473,7 @@ def evaluate_assembly_side_matrix(
         best_mode, best_total = choose_optimal_mode(econ, std)
         best_cb = econ if best_mode == "economic" else std
         assembled_smd, other_unhand, practical, impractical_reason = assess_side_practicality(
-            side, components, best_cb
+            side, components, best_cb, rules=rules
         )
         matrix[side] = {
             "assembly_side": side,

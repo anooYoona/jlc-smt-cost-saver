@@ -184,10 +184,16 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
     print(f"=== JLC SMT 四级优化账单 · {label} (Qty={plan.qty}, Rules={plan.rule_version}) ===")
     if plan.recommendation:
         print(f"【最终推荐方案】{plan.recommendation.summary}")
-    print("[不改原作者 PCB 布局 · 嘉立创三贴片层并列报价（只贴顶层 / 只贴底层 / 顶层,底层全贴）]")
+    is_single_sided = plan.baseline_economic.smd_top_count == 0 or plan.baseline_economic.smd_bottom_count == 0
+    if is_single_sided:
+        print("[单面板 · 嘉立创贴片报价]")
+    else:
+        print("[不改原作者 PCB 布局 · 嘉立创三贴片层并列报价（只贴顶层 / 只贴底层 / 顶层,底层全贴）]")
     rec_side = plan.recommendation.assembly_side if plan.recommendation else ""
     for sc in plan.side_comparisons:
         if sc.assembly_side != "both" and sc.assembled_smd_count == 0:
+            continue
+        if is_single_sided and sc.assembly_side == "both":
             continue
         star = "★ " if sc.assembly_side == rec_side else "  "
         if not sc.practical:
@@ -202,7 +208,18 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
             f"-> 绿+黄+蓝 ¥{sc.after_full_total:7.2f} (省¥{sc.after_full_saving:6.2f}){manual_note}"
         )
     print("")
-    print(f"双面全贴明细 ({plan.baseline_best_mode:8s}) : {_fmt_cost_split(b_cb)}")
+    missing_lcsc_cnt = sum(
+        len(a.designators)
+        for a in plan.actions
+        if not a.original_lcsc and a.action_type != "hand_solder_dnp"
+    )
+    missing_note = (
+        f"  [⚠ 含 {missing_lcsc_cnt} 颗缺 C 编器件，原样无法直接贴片下单]"
+        if missing_lcsc_cnt > 0
+        else ""
+    )
+    detail_title = "原样下单明细" if is_single_sided else "双面全贴明细"
+    print(f"{detail_title} ({plan.baseline_best_mode:8s}) : {_fmt_cost_split(b_cb)}{missing_note}")
     print(
         f"绿+蓝        ({plan.conservative_best_mode:8s}) : {_fmt_cost_split(c_cb)} "
         f"| 省加工费 ¥{b_cb.processing_fee - c_cb.processing_fee:.2f} / 总省 ¥{plan.conservative_savings:.2f}"
@@ -211,6 +228,9 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
         f"绿+黄+蓝     ({plan.full_best_mode:8s}) : {_fmt_cost_split(f_cb)} "
         f"| 省加工费 ¥{b_cb.processing_fee - f_cb.processing_fee:.2f} / 总省 ¥{plan.full_savings:.2f}"
     )
+
+    def _fmt_stock(val: Optional[int]) -> str:
+        return "未收录（可加 --online 查实时）" if val is None else str(val)
 
     for tier, heading in (
         ("green", "[绿灯 · 零降级安全自动替]"),
@@ -228,7 +248,7 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
             if a.action_type in ("replace_basic", "bind_basic"):
                 tag_txt = "[缺失补绑] " if a.action_type == "bind_basic" else ""
                 print(
-                    f"  - {des:18s} | {tag_txt}{a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, 库存={a.target_stock}) "
+                    f"  - {des:18s} | {tag_txt}{a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}) -> {a.target_lcsc} ({a.target_mpn}, 库存={_fmt_stock(a.target_stock)}) "
                     f"| 预计净省 ¥{a.estimated_net_saving_cny:.2f}"
                 )
             elif a.action_type == "hand_solder_dnp":
@@ -238,7 +258,7 @@ def _cmd_optimize(args: argparse.Namespace) -> int:
                 )
             else:
                 print(
-                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}, 库存={a.original_stock})"
+                    f"  - {des:18s} | {a.original_lcsc or 'NO_LCSC'} ({a.original_mpn}, 库存={_fmt_stock(a.original_stock)})"
                 )
             for r in a.reasons:
                 print(f"      说明: {r}")
@@ -323,11 +343,12 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
     if not qtys or any(q < 2 for q in qtys):
         print("Error: 嘉立创 SMT 最低支持 2 片起贴，--qtys 中的每一项都必须 >= 2", file=sys.stderr)
         return 2
+    allow_dnp = not getattr(args, "no_plugin_dnp", False)
     rows = simulate_quantities(
         comps,
         qtys=qtys,
         rules=rules,
-        exclude_plugins=args.exclude_plugins,
+        exclude_plugins=allow_dnp,
         board_area_cm2=args.board_area_cm2,
         is_jlceda_design=not args.non_jlceda,
     )
@@ -339,7 +360,7 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
             rules=rules,
             catalog=catalog,
             live_client=live_client,
-            allow_plugin_dnp=args.exclude_plugins,
+            allow_plugin_dnp=allow_dnp,
             board_area_cm2=args.board_area_cm2,
             is_jlceda_design=not args.non_jlceda,
         )
@@ -349,30 +370,35 @@ def _cmd_simulate(args: argparse.Namespace) -> int:
             if any("不划算" in v for rej in a.rejected_candidates for v in rej.violations)
         ]
         if q_plan.recommendation:
+            r["recommended_assembly_side"] = q_plan.recommendation.assembly_side
+            r["recommended_mode"] = q_plan.recommendation.mode
             r["optimized_assembly_side"] = q_plan.recommendation.assembly_side
             r["optimized_mode"] = q_plan.recommendation.mode
+            r["as_is_total_cny"] = q_plan.baseline_best_total
+            r["same_side_before_total_cny"] = q_plan.recommendation.before_total_cny
+            r["optimized_safe_total_cny"] = q_plan.recommendation.after_safe_total_cny
             r["optimized_full_total_cny"] = q_plan.recommendation.after_full_total_cny
         r["uneconomical_replacements_at_qty"] = uneconomical
 
     if args.json:
-        print(json.dumps({"board": label, "rule_version": rules.rule_version, "simulations": rows}, ensure_ascii=False, indent=2))
+        print(json.dumps({"board": label, "rule_version": rules.rule_version, "allow_plugin_dnp": allow_dnp, "simulations": rows}, ensure_ascii=False, indent=2))
         return 0
     side_cn = {"top_only": "只贴顶层", "bottom_only": "只贴底层", "both": "双面全贴"}
     mode_cn = {"economic": "经济型", "standard": "标准型"}
-    print(f"=== 打样片数动态最优求解 · {label} ({rules.rule_version}, exclude_plugins={args.exclude_plugins}) ===")
+    print(f"=== 打样片数动态最优求解 · {label} ({rules.rule_version}, allow_plugin_dnp={allow_dnp}) ===")
     for r in rows:
         disc = " [EDA>1㎡焊点0.005]" if r.get("large_area_joint_discount") else ""
         opt_side = side_cn.get(str(r.get("optimized_assembly_side") or r["recommended_assembly_side"]), str(r["recommended_assembly_side"]))
         opt_mode = mode_cn.get(str(r.get("optimized_mode") or r["recommended_mode"]), str(r["recommended_mode"]))
+        same_before = float(r.get("same_side_before_total_cny", r["recommended_total_cny"]))
         opt_total = float(r.get("optimized_full_total_cny", r["recommended_total_cny"]))
-        both_mode = mode_cn.get(str(r["both_sides_recommended_mode"]), str(r["both_sides_recommended_mode"]))
-        both_total = float(r["both_sides_recommended_total_cny"])
+        as_is = float(r.get("as_is_total_cny", r["both_sides_recommended_total_cny"]))
         unecon = r.get("uneconomical_replacements_at_qty") or []
         unecon_txt = f" | 大批量保持扩展料: {','.join(unecon)}" if unecon else ""
         print(
             f"Qty={r['qty']:4d} | 推荐: {opt_side}+{opt_mode} | "
-            f"优化前 ¥{r['recommended_total_cny']:7.2f} -> 替料优化后 ¥{opt_total:7.2f} "
-            f"| 原双面全贴({both_mode}): ¥{both_total:7.2f}{unecon_txt}{disc}"
+            f"原样下单 ¥{as_is:7.2f} -> 同面未替料 ¥{same_before:7.2f} -> 替料优化后 ¥{opt_total:7.2f}"
+            f"{unecon_txt}{disc}"
         )
     return 0
 
@@ -670,7 +696,8 @@ def build_parser() -> argparse.ArgumentParser:
             p.set_defaults(func=_cmd_export_order)
         else:
             p.add_argument("--qtys", default="2,5,20,50,100", help="逗号分隔的打样片数列表（每项 >= 2）")
-            p.add_argument("--exclude-plugins", action="store_true", help="排除直插/插件件（按手焊 DNP 计价）")
+            p.add_argument("--no-plugin-dnp", action="store_true", help="保留直插/插件件在 SMT BOM 中（默认与 optimize 一致按手焊 DNP 计算）")
+            p.add_argument("--exclude-plugins", action="store_true", help="兼容参数：按手焊 DNP 计算（现已默认开启）")
             p.set_defaults(func=_cmd_simulate)
 
     p_flip = sub.add_parser("flip-check", help="基于 .epcb2 Courtyard 或坐标文件评估背面贴片翻回正面的空间与语境风险")

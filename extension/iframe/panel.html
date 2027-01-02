@@ -1098,6 +1098,7 @@
     econPluginJoint: RAW_RULES.economic_plugin_joint_fee ?? 0.10,
     econPackaging: RAW_RULES.economic_packaging_fee ?? 0,
     econMinPitchMm: RAW_RULES.economic_min_pitch_mm ?? 0.40,
+    econLeadlessBlockPitchMm: RAW_RULES.economic_leadless_block_pitch_mm ?? 0.40,
     stdSetupSingle: RAW_RULES.standard_setup_fee_single ?? 150,
     stdSetupDouble: RAW_RULES.standard_setup_fee_double ?? 300,
     stdStencilPerSide: RAW_RULES.standard_stencil_fee_per_side ?? 50,
@@ -1107,7 +1108,20 @@
     stdSmdJoint: RAW_RULES.standard_smd_joint_fee ?? 0.01,
     stdPluginJoint: RAW_RULES.standard_plugin_joint_fee ?? 0.10,
     stdPackaging: RAW_RULES.standard_packaging_fee ?? 3.23,
-    stdMinPitchMm: RAW_RULES.standard_min_pitch_mm ?? 0.35
+    stdMinPitchMm: RAW_RULES.standard_min_pitch_mm ?? 0.35,
+    maxPracticalManualSmd: RAW_RULES.max_practical_manual_smd ?? 10,
+    unhandMaxPitchMm: RAW_RULES.unhand_solderable_max_pitch_mm ?? 0.50,
+    unhandCoarsePitchMm: RAW_RULES.unhand_solderable_coarse_pitch_mm ?? 0.80,
+    unhandMinPins: RAW_RULES.unhand_solderable_min_pins ?? 28,
+    unhandPkgRe: new RegExp(
+      RAW_RULES.unhand_solderable_pkg_regex || '(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF|ESOP|HSOP|HTSSOP)(?:[^A-Z0-9]|$)',
+      'i'
+    ),
+    unhandModRe: new RegExp(
+      RAW_RULES.unhand_solderable_mod_regex || '(?:WIFIM|ESP32|ESP-?12|ESP-?01|MODULE|MINI-1|WROOM|WROVER)',
+      'i'
+    ),
+    minActionSavingCny: RAW_RULES.min_action_saving_cny ?? 1.0
   };
   const PRESET_QTYS = new Set([2, 5, 10, 20, 50, 100, 200, 500]);
   const SIDE_LABELS = { top_only: '只贴顶层', bottom_only: '只贴底层', both: '顶层,底层全贴' };
@@ -1330,14 +1344,15 @@
   function evalCost(comps, qty, mode, assemblySide) {
     const sideChoice = assemblySide || 'both';
     let topSmd = 0, botSmd = 0, otherSideManual = 0, finePitch = false, has0201 = false;
+    const otherSideManualDesignators = [];
     const groups = new Map();
     let smdJoints = 0, pluginJoints = 0;
 
     for (const c of comps) {
       if (!c.addIntoBom || c._dnp) continue;
       if (c.mountType !== 'plugin') {
-        if (sideChoice === 'top_only' && c.side === 'bottom') { otherSideManual++; continue; }
-        if (sideChoice === 'bottom_only' && c.side !== 'bottom') { otherSideManual++; continue; }
+        if (sideChoice === 'top_only' && c.side === 'bottom') { otherSideManual++; otherSideManualDesignators.push(c.designator); continue; }
+        if (sideChoice === 'bottom_only' && c.side !== 'bottom') { otherSideManual++; otherSideManualDesignators.push(c.designator); continue; }
       }
       const key = bomGroupKey(c);
       if (!groups.has(key)) groups.set(key, []);
@@ -1361,7 +1376,15 @@
       }
       if (/(?:^|[^0-9])(0201|01005)(?:[^0-9]|$)/.test(c.footprint || '')) has0201 = true;
       const pm = String(c.footprint || '').match(/(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])/i);
-      if (pm && parseFloat(pm[1]) >= 0.15 && parseFloat(pm[1]) <= RULES.econMinPitchMm) finePitch = true;
+      if (pm) {
+        const pv = parseFloat(pm[1]);
+        if (pv >= 0.15 && pv <= 10.0) {
+          const isLeadless = /(?:^|[^A-Z0-9])(?:QFN|DFN|BGA|WLCSP|LGA|CSP|WSON|USON|VQFN|UQFN|LQFN|MLP|MLF)(?:[^A-Z0-9]|$)/i.test(c.footprint || '');
+          if (pv < RULES.econMinPitchMm || (isLeadless && pv <= RULES.econLeadlessBlockPitchMm)) {
+            finePitch = true;
+          }
+        }
+      }
     }
 
     const isDouble = topSmd > 0 && botSmd > 0;
@@ -1369,7 +1392,7 @@
     if (mode === 'economic') {
       if (isDouble) blockers.push('双面贴片(底' + botSmd + '颗)');
       if (has0201) blockers.push('含0201封装');
-      if (finePitch) blockers.push('含≤' + RULES.econMinPitchMm + 'mm细间距');
+      if (finePitch) blockers.push('含细间距(<' + RULES.econMinPitchMm + 'mm或QFN/BGA≤' + RULES.econLeadlessBlockPitchMm + 'mm)');
     }
 
     let basicTypes = 0, extTypes = 0, pluginTypes = 0, feederFee = 0, compCost = 0;
@@ -1404,7 +1427,7 @@
       mode, eligible: blockers.length === 0, blockers,
       setupFee, stencilFee, feederFee, packagingFee, jointFee: +jointFee.toFixed(2),
       processingFee, compCost: +compCost.toFixed(2), total,
-      basicTypes, extTypes, pluginTypes, topSmd, botSmd, otherSideManual
+      basicTypes, extTypes, pluginTypes, topSmd, botSmd, otherSideManual, otherSideManualDesignators
     };
   }
 
@@ -1413,6 +1436,70 @@
     const s = evalCost(comps, qty, 'standard', assemblySide);
     if (e.eligible && e.total <= s.total) return { best: e, econ: e, std: s };
     return { best: s, econ: e, std: s };
+  }
+
+  function isUnhandSolderable(c) {
+    if (!c || c.mountType === 'plugin') return false;
+    const fp = String(c.footprint || '');
+    const blob = fp + ' ' + String(c.mpn || '') + ' ' + String(c.comment || '');
+    if (/(?:^|[^0-9])(01005|0201)(?:[^0-9]|$)/i.test(fp)) return true;
+    if (RULES.unhandPkgRe.test(fp)) return true;
+    if (RULES.unhandModRe.test(blob)) return true;
+    if (fp.toUpperCase().split(/[^A-Z0-9]+/).includes('EP')) return true;
+    const pm = fp.match(/(?:^|[-_])P(\d+(?:\.\d+)?)(?:$|[-_])/i);
+    if (pm) {
+      const pv = parseFloat(pm[1]);
+      if (pv >= 0.15 && pv <= RULES.unhandMaxPitchMm) return true;
+      if (pv >= RULES.unhandCoarsePitchMm && pv <= 10.0) return false;
+    }
+    if ((c.pinCount || 0) >= RULES.unhandMinPins) return true;
+    return false;
+  }
+
+  function assessSidePracticality(side, comps, evalRes) {
+    const assembledSmd = (evalRes.topSmd || 0) + (evalRes.botSmd || 0);
+    if (side === 'both') {
+      if (assembledSmd === 0 && (evalRes.pluginTypes || 0) === 0) {
+        return { assembledSmd: 0, otherUnhand: [], practical: false, impracticalReason: '当前无可贴装器件' };
+      }
+      return { assembledSmd, otherUnhand: [], practical: true, impracticalReason: '' };
+    }
+    if (assembledSmd === 0) {
+      return { assembledSmd: 0, otherUnhand: [], practical: false, impracticalReason: '该面无贴片器件' };
+    }
+    const byDes = {};
+    for (const c of comps) byDes[c.designator] = c;
+    const otherUnhand = (evalRes.otherSideManualDesignators || []).filter(d => byDes[d] && isUnhandSolderable(byDes[d]));
+    if (otherUnhand.length > 0) {
+      const preview = otherUnhand.slice(0, 5).join(', ') + (otherUnhand.length > 5 ? (' 等 ' + otherUnhand.length + ' 颗') : '');
+      return { assembledSmd, otherUnhand, practical: false, impracticalReason: '另一面含不可手焊器件（' + preview + '），不可改为人工手焊' };
+    }
+    if ((evalRes.otherSideManual || 0) > assembledSmd) {
+      return { assembledSmd, otherUnhand: [], practical: false, impracticalReason: '本面仅 ' + assembledSmd + ' 颗贴片，却需手焊另一面 ' + evalRes.otherSideManual + ' 颗，得不偿失' };
+    }
+    if ((evalRes.otherSideManual || 0) > RULES.maxPracticalManualSmd) {
+      return { assembledSmd, otherUnhand: [], practical: false, impracticalReason: '另一面待手焊贴片多达 ' + evalRes.otherSideManual + ' 颗，建议双面全贴' };
+    }
+    return { assembledSmd, otherUnhand: [], practical: true, impracticalReason: '' };
+  }
+
+  function chooseBestPracticalSide(comps, qty) {
+    const sidePref = { top_only: 0, bottom_only: 1, both: 2 };
+    const candidates = ['top_only', 'bottom_only', 'both'].map(sk => {
+      const res = bestCost(comps, qty, sk);
+      const prac = assessSidePracticality(sk, comps, res.best);
+      return { assemblySide: sk, best: res.best, econ: res.econ, std: res.std, ...prac };
+    });
+    const practical = candidates.filter(c => c.practical);
+    const pool = practical.length ? practical : [candidates[2]];
+    pool.sort((a, b) => {
+      if (a.best.total !== b.best.total) return a.best.total - b.best.total;
+      const ma = a.best.otherSideManual === 0 ? 0 : 1;
+      const mb = b.best.otherSideManual === 0 ? 0 : 1;
+      if (ma !== mb) return ma - mb;
+      return (sidePref[a.assemblySide] ?? 9) - (sidePref[b.assemblySide] ?? 9);
+    });
+    return { winner: pool[0], all: candidates };
   }
 
   function runOptimization(comps, qty) {
@@ -1776,7 +1863,12 @@
     document.getElementById('ledgerCtx').textContent = sideLabel + ' · ' + qty + ' 片';
     document.getElementById('conclusionCtx').textContent = sideLabel + ' · ' + qty + ' 片';
 
-    // 1. Update Section A: Interactive 3-side selector tray
+    // 1. Update Section A: Interactive 3-side selector tray (syncs practicality & ★ recommendation with CLI)
+    const recInfo = chooseBestPracticalSide(afterComps, qty);
+    const recSideKey = recInfo.winner.assemblySide;
+    const pracBySide = {};
+    for (const entry of recInfo.all) pracBySide[entry.assemblySide] = entry;
+
     const sideSpecs = [
       ['top_only', 'cardTopOnly', 'saveTopOnly', 'ecoTopOnly', 'stdTopOnly', 'metaTopOnly'],
       ['bottom_only', 'cardBottomOnly', 'saveBottomOnly', 'ecoBottomOnly', 'stdBottomOnly', 'metaBottomOnly'],
@@ -1785,9 +1877,20 @@
     for (const [sk, cardId, saveId, ecoId, stdId, metaId] of sideSpecs) {
       const bSide = bestCost(currentComponents, qty, sk);
       const aSide = bestCost(afterComps, qty, sk);
+      const prac = pracBySide[sk];
+      const cardEl = document.getElementById(cardId);
+      const isEmptySingleSide = sk !== 'both' && prac && prac.assembledSmd === 0;
+      cardEl.style.display = isEmptySingleSide ? 'none' : '';
       const bestSv = +(bSide.best.total - aSide.best.total).toFixed(2);
-      document.getElementById(cardId).classList.toggle('active', sk === activeSide);
-      document.getElementById(saveId).textContent = '最优省 ¥' + bestSv.toFixed(2);
+      cardEl.classList.toggle('active', sk === activeSide);
+      const saveEl = document.getElementById(saveId);
+      if (prac && !prac.practical) {
+        saveEl.textContent = '⚠ 不推荐';
+      } else if (sk === recSideKey) {
+        saveEl.textContent = '★ 推荐 · 省 ¥' + bestSv.toFixed(2);
+      } else {
+        saveEl.textContent = '最优省 ¥' + bestSv.toFixed(2);
+      }
 
       const ecoEl = document.getElementById(ecoId);
       if (aSide.econ.eligible) {
@@ -1803,10 +1906,12 @@
         '¥' + bSide.std.total.toFixed(2) + ' → ¥' + aSide.std.total.toFixed(2) + (aSide.best.mode === 'standard' ? ' [更省]' : '');
 
       document.getElementById(metaId).textContent =
-        (aSide.best.otherSideManual > 0
-          ? ('另一面自焊 ' + aSide.best.otherSideManual + ' 颗 · ')
-          : '贴片全自动 · ') +
-        '最优：' + (aSide.best.mode === 'economic' ? '经济型' : '标准型') + ' ¥' + aSide.best.total.toFixed(2);
+        (prac && !prac.practical)
+          ? ('⚠ ' + prac.impracticalReason)
+          : ((aSide.best.otherSideManual > 0
+              ? ('另一面自焊 ' + aSide.best.otherSideManual + ' 颗 · ')
+              : '贴片全自动 · ') +
+            '最优：' + (aSide.best.mode === 'economic' ? '经济型' : '标准型') + ' ¥' + aSide.best.total.toFixed(2));
     }
 
     // 2. Update Section B: Static Read-Only Breakdown Ledger + Prominent Conclusion Card
@@ -2312,6 +2417,8 @@
       const optRes = runOptimization(currentComponents, qty);
       currentActions = optRes.actions;
       currentProtected = optRes.protectedItems;
+      const initRec = chooseBestPracticalSide(simulateSelected(currentComponents, currentActions), qty);
+      document.getElementById('sideSelect').value = initRec.winner.assemblySide;
       const actCnt = currentActions.filter(a => a.tier !== 'hazard').length;
       const hzCnt = currentActions.filter(a => a.tier === 'hazard').length;
       document.getElementById('projectMeta').textContent =
@@ -2432,6 +2539,8 @@
     const optRes = runOptimization(currentComponents, qty);
     currentActions = optRes.actions;
     currentProtected = optRes.protectedItems;
+    const demoRec = chooseBestPracticalSide(simulateSelected(currentComponents, currentActions), qty);
+    document.getElementById('sideSelect').value = demoRec.winner.assemblySide;
     document.getElementById('projectMeta').textContent = '工程：' + currentBoardTitle + ' · 10 颗典型测试器件';
     renderAll();
   }
@@ -2591,14 +2700,25 @@
       .filter(c => c.addIntoBom && c.mountType === 'smd' && c.side === 'bottom')
       .map(c => ({ designator: c.designator, comment: c.comment || c.value || c.mpn, footprint: c.footprint, nets: c.nets || [] }));
 
+    const afterComps = simulateSelected(currentComponents, currentActions);
+    const recInfo = chooseBestPracticalSide(afterComps, qty);
+    const sideAnalysis = {};
+    for (const s of recInfo.all) {
+      sideAnalysis[s.assemblySide] = {
+        mode: s.best.mode,
+        totalCny: s.best.total,
+        practical: s.practical,
+        impracticalReason: s.impracticalReason,
+        otherSideManualCount: s.best.otherSideManual
+      };
+    }
+
     return {
       board: currentBoardTitle,
       qty,
-      sideQuotes: {
-        top_only: bestCost(currentComponents, qty, 'top_only').best.total,
-        bottom_only: bestCost(currentComponents, qty, 'bottom_only').best.total,
-        both: bestCost(currentComponents, qty, 'both').best.total
-      },
+      recommendedSide: recInfo.winner.assemblySide,
+      recommendedMode: recInfo.winner.best.mode,
+      sideAnalysis,
       hazards,
       bottomSmdParts: bottomParts.slice(0, 20)
     };
@@ -2791,7 +2911,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.__JLC_SMT_TEST_API__ = { RULES, evalCost, bestCost };
+    window.__JLC_SMT_TEST_API__ = { RULES, evalCost, bestCost, isUnhandSolderable, assessSidePracticality, chooseBestPracticalSide };
   }
 
   if (typeof document === 'undefined' || !document.getElementById || !document.getElementById('scanBtn')) {

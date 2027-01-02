@@ -5,7 +5,7 @@
       "pinInfoMap": {"1": {"number": "1", "name": "CC1", "net": "CC1"}, "2": {"number": "2", "name": "VBUS", "net": "VBUS_RAW"}, "3": {"number": "3", "name": "GND", "net": "GND"}}
     },
     "c1": {
-      "props": {"Designator": "C1", "Value": "100nF", "Supplier Part": "C307331", "Manufacturer Part": "GRM155R71H104KE14D", "FootprintName": "C0402", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "props": {"Designator": "C1", "Value": "100nF", "Supplier Part": "C77020", "Manufacturer Part": "GRM155R71H104KE14D", "FootprintName": "C0402", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
       "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "VBUS_RAW"}, "2": {"number": "2", "name": "2", "net": "GND"}}
     },
     "c2": {
@@ -21,7 +21,7 @@
       "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "NTC1"}, "2": {"number": "2", "name": "2", "net": "GND"}}
     },
     "led1": {
-      "props": {"Designator": "LED1", "Name": "RED LED 0603", "Description": "Red 0603 LED Reversed Polarity Pin1=C Pin2=A", "Supplier Part": "C72044", "Manufacturer Part": "19-217/R6C-AL1M2VY/3T", "FootprintName": "LED-0603", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "props": {"Designator": "LED1", "Name": "RED LED 0603", "Description": "Red 0603 LED Reversed Polarity Pin1=C Pin2=A", "Supplier Part": "C2986060", "Manufacturer Part": "19-217/R6C-AL1M2VY/6T", "FootprintName": "LED-0603", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
       "pinInfoMap": {"1": {"number": "1", "name": "C", "net": "LED_SINK"}, "2": {"number": "2", "name": "A", "net": "+3V3"}}
     },
     "u2": {

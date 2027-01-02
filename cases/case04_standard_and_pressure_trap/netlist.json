@@ -5,24 +5,40 @@
       "pinInfoMap": {"1": {"number": "1", "name": "CC1", "net": "CC1"}, "2": {"number": "2", "name": "VBUS", "net": "VBUS_RAW"}, "3": {"number": "3", "name": "GND", "net": "GND"}}
     },
     "u2": {
-      "props": {"Designator": "U2", "Name": "TPS62840YBGR", "Supplier Part": "C2681534", "Manufacturer Part": "TPS62840YBGR", "FootprintName": "QFN-16_L3.0-W3.0-P0.35-EP", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
-      "pinInfoMap": {"1": {"number": "1", "name": "VIN", "net": "VBUS_RAW"}, "2": {"number": "2", "name": "VOUT", "net": "+3V3"}, "3": {"number": "3", "name": "GND", "net": "GND"}}
+      "props": {"Designator": "U2", "Name": "TPS54331DR", "Description": "28V 3A Buck Converter SOIC-8", "Supplier Part": "C9865", "Manufacturer Part": "TPS54331DR", "FootprintName": "SOIC-8_L4.9-W3.9-P1.27", "JLCPCB Part Class": "Preferred Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"2": {"number": "2", "name": "VIN", "net": "VBUS_RAW"}, "5": {"number": "5", "name": "VSENSE", "net": "BUCK_FB"}, "7": {"number": "7", "name": "GND", "net": "GND"}, "8": {"number": "8", "name": "PH", "net": "BUCK_SW"}}
+    },
+    "l1": {
+      "props": {"Designator": "L1", "Value": "4.7uH", "Description": "4.7uH Power Inductor SMD 5x5mm", "Supplier Part": "C42428064", "Manufacturer Part": "ZENR5040T4R7M-4.7uH", "FootprintName": "IND-SMD_L5.0-W5.0", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "BUCK_SW"}, "2": {"number": "2", "name": "2", "net": "+3V3"}}
+    },
+    "r3": {
+      "props": {"Designator": "R3", "Value": "150kΩ", "Supplier Part": "C22807", "Manufacturer Part": "0603WAF1503T5E", "FootprintName": "R0603", "Tolerance": "1%", "JLCPCB Part Class": "Basic Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "BUCK_FB"}}
+    },
+    "r4": {
+      "props": {"Designator": "R4", "Value": "47kΩ", "Supplier Part": "C25819", "Manufacturer Part": "0603WAF4702T5E", "FootprintName": "R0603", "Tolerance": "1%", "JLCPCB Part Class": "Basic Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "BUCK_FB"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    },
+    "u3": {
+      "props": {"Designator": "U3", "Name": "RP2040", "Description": "Dual ARM Cortex-M0+ 3.3V MCU QFN-56 0.40mm Pitch", "Supplier Part": "C2040", "Manufacturer Part": "RP2040", "FootprintName": "QFN-56_L7.0-W7.0-P0.40-BL-EP", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "IOVDD", "net": "+3V3"}, "26": {"number": "26", "name": "RUN", "net": "MCU_RUN"}, "57": {"number": "57", "name": "GND", "net": "GND"}}
     },
     "c1": {
-      "props": {"Designator": "C1", "Value": "100nF", "Supplier Part": "C307331", "Manufacturer Part": "GRM155R71H104KE14D", "FootprintName": "C0402", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "props": {"Designator": "C1", "Value": "100nF", "Supplier Part": "C77020", "Manufacturer Part": "GRM155R71H104KE14D", "FootprintName": "C0402", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
       "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "VBUS_RAW"}, "2": {"number": "2", "name": "2", "net": "GND"}}
     },
-    "c2": {
-      "props": {"Designator": "C2", "Value": "100nF", "Supplier Part": "C106225", "Manufacturer Part": "GRM033R61C104KE84D", "FootprintName": "C0201", "Voltage Rating": "16V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
-      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+    "r2": {
+      "props": {"Designator": "R2", "Value": "10kΩ", "Supplier Part": "C106225", "Manufacturer Part": "RC0201FR-0710KL", "FootprintName": "R0201", "Tolerance": "1%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "MCU_RUN"}}
     },
     "c3": {
-      "props": {"Designator": "C3", "Value": "1nF", "Supplier Part": "C100040", "Manufacturer Part": "CC0603KRX7R9BB102", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "props": {"Designator": "C3", "Value": "100nF", "Supplier Part": "C1591", "Manufacturer Part": "CL10B104KB8NNNC", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
       "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "+3V3"}, "2": {"number": "2", "name": "2", "net": "GND"}}
     },
     "r1": {
-      "props": {"Designator": "R1", "Value": "100kΩ", "Supplier Part": "C2906980", "Manufacturer Part": "FRC0603F1003TS", "FootprintName": "R0603", "Tolerance": "1%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
-      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "BUCK_FB"}, "2": {"number": "2", "name": "2", "net": "GND"}}
+      "props": {"Designator": "R1", "Value": "5.1kΩ", "Supplier Part": "C269716", "Manufacturer Part": "RMC06035.1K1%N", "FootprintName": "R0603", "Tolerance": "1%", "JLCPCB Part Class": "Extended Part", "Add into BOM": "yes"},
+      "pinInfoMap": {"1": {"number": "1", "name": "1", "net": "CC2"}, "2": {"number": "2", "name": "2", "net": "GND"}}
     },
     "c4": {
       "props": {"Designator": "C4", "Value": "100nF", "Supplier Part": "C14663", "Manufacturer Part": "CC0603KRX7R9BB104", "FootprintName": "C0603", "Voltage Rating": "50V", "Tolerance": "10%", "JLCPCB Part Class": "Basic Part", "Add into BOM": "yes"},
