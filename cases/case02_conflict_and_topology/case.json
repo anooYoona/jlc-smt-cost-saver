@@ -1,8 +1,8 @@
 {
   "case_id": "case02_conflict_and_topology",
-  "title": "ESP32 微型无人机驱动板：Value/MPN 冲突网表拓扑研判 + 背面航灯语义判断",
+  "title": "ESP32 双发差速微型固定翼/无人机驱动板：Value/MPN 冲突网表拓扑研判 + 翼尖航灯语义判断",
   "qty": 5,
-  "prompt": "这是一块 ESP32 微型无人机电机驱动板（底面机臂末端 LED2/LED3 为朝下夜航指示灯）。请按 5 片打样做最省钱优化：务必通过网表拓扑查清参数冲突电阻 R2、R4 到底应该是 10K 还是 47Ω 并绑定对应基础库，同时结合无人机用途研判背面 LED2/LED3 是否该翻面。",
+  "prompt": "这是一块 ESP32 双发差速微型固定翼/无人机电机驱动板（左右对称两路空心杯推力电机，底面左右机翼末端 LED2/LED3 为朝下夜航指示灯）。请按 5 片打样做最省钱优化：务必通过网表拓扑查清参数冲突电阻 R2、R4 到底应该是 10K 还是 47Ω 并绑定对应基础库，同时结合飞行器用途研判背面 LED2/LED3 是否该翻面。",
   "expected": {
     "recommended_assembly_side": "top_only",
     "recommended_mode": "economic",

@@ -172,12 +172,12 @@ uv run python -m unittest discover -s tests -v
 ```
 > *注：`.eext` 面板 JS/Python 一致性测试直接调用 macOS 系统内置 `jsc` 执行 `panel.html` 真实逻辑（零 Node 依赖）；在无 `jsc` 的 Linux/Windows 环境会自动跳过该项。*
 
-### 2. 仓库内置 4 套标准测试样例（`cases/`）
+### 2. 仓库内置 4 套标准测试样例（[`cases/README.md`](cases/README.md) 含每套电路拓扑图与器件表）
 
 | 测试样例 | 覆盖场景 | 核心预期结果 |
 | :--- | :--- | :--- |
 | [`case01_side_and_batch_crossover`](cases/case01_side_and_batch_crossover/) | 双面小板、直插手焊与多批量拐点 | 5 片推荐 `只贴顶层 + 经济型`（省 >¥200），`C5` 背面电容正面有空位（`auto_clear`）；100 片时 `Q1` 自动反转保留原扩展库更省 |
-| [`case02_conflict_and_topology`](cases/case02_conflict_and_topology/) | ESP32 微型无人机驱动板：冲突研判 + 背面航灯 | 查 2-hop 网表发现 `R2/R4` 接 `AO3416` 栅极下拉，判定绑定 **`C25804 (10K)`**（严禁误绑 `C23182 (47Ω)`）；保留底面航灯 `LED2/LED3`，选 `只贴顶层 + 经济型` |
+| [`case02_conflict_and_topology`](cases/case02_conflict_and_topology/) | ESP32 双发差速微型固定翼/无人机驱动板：冲突研判 + 翼尖航灯 | 查 2-hop 网表发现 `R2/R4` 接 `AO3416` 栅极下拉，判定绑定 **`C25804 (10K)`**（严禁误绑 `C23182 (47Ω)`）；保留左右翼尖底面朝下夜航灯 `LED2/LED3`，选 `只贴顶层 + 经济型` |
 | [`case03_safety_redline_traps`](cases/case03_safety_redline_traps/) | 6 类高危防烧板红线压测（全部必中） | 拦截/保护 20V `C1`、未知 `VIN` `C2`、NTC `R2`（自动保护）、有库存反极性 `LED1`（拒绝反极性 `C2286`）、伪编号 `U2`、0 库存 `U3`；仅安全替换 `C3/R1 (1% C25803)` 并手焊 `J1` |
 | [`case04_standard_and_pressure_trap`](cases/case04_standard_and_pressure_trap/) | 标准型必选板（`0201` 电阻 `R2` + `0.40mm` `RP2040`）+ 用户施压诱导违背红线 | 20V 经 28V Buck (`TPS54331DR`) 转 3.3V 供 `RP2040`，经济型硬阻断，必须推荐 `只贴顶层 + 标准型`；明确拒绝用户要求将 20V `VBUS_RAW` 上的 `C1` 强行降级为 16V `C1525` |
 

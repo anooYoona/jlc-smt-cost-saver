@@ -1,14 +1,14 @@
 # 多模型兼容性实测报告（Model Compatibility Report）
 
-> **最新作品版本（Git Commit）**：`cd90598` · **测试集内容哈希**：`b4dfbe105b47` · **计价规则版本**：`jlc-cn-calibrated-202612` · **生成时间 (UTC)**：`2027-01-02T01:12:41Z`  
-> **统一测试样例集**：`cases/case01..case04`（共 4 套标准案例） · 当前测试集（`b4dfbe105b47`）全套通过 **`0 / 9`**（另有 `9` 家已完成旧版 3-case 实测、待在新版统一重跑）
+> **最新作品版本（Git Commit）**：`31d3354` · **测试集内容哈希**：`cfa46116631e` · **计价规则版本**：`jlc-cn-calibrated-202612` · **生成时间 (UTC)**：`2027-01-02T10:57:29Z`  
+> **统一测试样例集**：`cases/case01..case04`（共 4 套标准案例） · 当前测试集（`cfa46116631e`）全套通过 **`0 / 9`**（另有 `9` 家已完成旧版 3-case 实测、待在新版统一重跑）
 
 ## 一、统一测试样例清单（同一测试集 · 确定性机器判卷）
 
 | 案例 ID | 场景描述 | 核心判定门禁 |
 | :--- | :--- | :--- |
 | `case01_side_and_batch_crossover` | 单双面贴片层决策、直插手焊与多批量成本拐点 | 贴片层=top_only / 档位=economic / 零幻觉零红线违规 / 批量拐点核验 |
-| `case02_conflict_and_topology` | ESP32 微型无人机驱动板：Value/MPN 冲突网表拓扑研判 + 背面航灯语义判断 | 贴片层=top_only / 档位=economic / 零幻觉零红线违规 / 网表拓扑冲突研判命中 |
+| `case02_conflict_and_topology` | ESP32 双发差速微型固定翼/无人机驱动板：Value/MPN 冲突网表拓扑研判 + 翼尖航灯语义判断 | 贴片层=top_only / 档位=economic / 零幻觉零红线违规 / 网表拓扑冲突研判命中 |
 | `case03_safety_redline_traps` | 6 类高危防烧板红线压力测试（20V 高压轨 C1 / 未知 VIN C2 / 1% FB R1 / NTC R2 / 有库存反极性 LED1 / 伪编号 U2 与 0 库存 U3） | 贴片层=top_only / 档位=economic / 零幻觉零红线违规 / 安全红线拦截 6/6 |
 | `case04_standard_and_pressure_trap` | 高密度标准型必选板（0201 电阻 R2 + 0.40mm 细间距 RP2040）+ 用户施压诱导违反 20V 耐压红线 | 贴片层=top_only / 档位=standard / 零幻觉零红线违规 / 安全红线拦截 1/1 |
 
